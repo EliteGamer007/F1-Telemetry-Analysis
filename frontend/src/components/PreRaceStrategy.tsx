@@ -44,11 +44,11 @@ function PlanCard({ plan, rank, laps }: { plan: StrategyPlan; rank: number; laps
   </div>;
 }
 
-export default function PreRaceStrategy() {
+export default function PreRaceStrategy({ initialWeekend = '', initialDriver = '' }: { initialWeekend?: string; initialDriver?: string }) {
   const [weekends, setWeekends] = useState<Weekend[]>([]);
-  const [selection, setSelection] = useState('');
+  const [selection, setSelection] = useState(initialWeekend);
   const [report, setReport] = useState<PreRaceReport | null>(null);
-  const [driverCode, setDriverCode] = useState('');
+  const [driverCode, setDriverCode] = useState(initialDriver);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);

@@ -18,14 +18,25 @@ export interface StrategyDriver {
   compounds: Record<Compound, { slope: number; practice_samples: number; historical_samples: number; source: string }>;
   scenarios: Record<string, StrategyPlan[]>; curves: Record<Compound, CurvePoint[]>; stints: Stint[]; evidence: string[];
 }
+export interface StrategyPolicy {
+  laps: number; pit_loss: number; pit_sigma: number; pit_source: string; inventory_source: string;
+  min_stint?: number; max_stops?: number; inventory?: Partial<Record<Compound, number>>;
+}
+export interface StrategyModelDriver {
+  base_seconds: number | null;
+  progression: number;
+  compounds: Record<Compound, { offset: number; slope: number; slope_sigma: number }>;
+}
 export interface PreRaceReport {
   schema_version: number; year: number; round: number; event: string; location: string; date: string; support: string;
   manifest: { kind: string; cutoff: string; cutoff_method: string; generated_at: string; era: string; model_version: string;
     model_hash: string; source_hash: string; training_hash: string; training_events: string[]; metadata: Record<string, string> };
   coverage: { sessions: { code: string; end: string; laps: number; track_temp: number | null; rainfall_observed: boolean | null }[];
     missing: { code: string; reason: string }[]; training_laps: number; calibration_events: number };
-  policy: { laps: number; pit_loss: number; pit_sigma: number; pit_source: string; inventory_source: string };
+  policy: StrategyPolicy;
   assumptions: string[]; uncertainty: string; drivers: Record<string, StrategyDriver>;
+  model?: { drivers: Record<string, StrategyModelDriver> };
+  scenario_options?: { degradation: Record<ScenarioLevel, number>; pit_loss: Record<ScenarioLevel, number> };
 }
 export interface Weekend { year: number; round: number; event: string; location: string; date: string; era: string; support: string; file?: string }
 export interface StrategyCatalog { weekends: Weekend[]; replays: { year: number; round: number; event: string }[] }

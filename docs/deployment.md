@@ -1,14 +1,16 @@
 # Free pilot operations
 
-Render: Python 3.12, requirements-serve.txt, `uvicorn race_strategy.service:app --host 0.0.0.0 --port $PORT --workers 1 --limit-concurrency 25`, Free plan. Set CORS_ORIGINS to the exact Vercel production URL. No database, disk, worker or paid cron. Public reads only prepared artifacts; custom compute returns 409. Nine scenario choices are prepared offline. Per-peer reads are bounded to 120/minute, global reads 1200/minute. Free idle spin-down can make cold starts exceed one minute; warm latency must be measured after deployment.
+Render runs Python 3.12 with `requirements-serve.txt` and `uvicorn race_strategy.service:app --host 0.0.0.0 --port $PORT --workers 1 --limit-concurrency 25` on the Free plan. Set `CORS_ORIGINS` to the exact Vercel production URL. The service uses a bounded in-memory queue and cache for archive timing, with one download in progress and one queued. A restart clears both. Per-peer API reads are limited to 120 per minute and global reads to 1,200 per minute. Render can take more than a minute to wake from idle.
 
-Vercel Hobby: project root frontend; NEXT_PUBLIC_API_BASE_URL is the Render HTTPS URL; NEXT_PUBLIC_PREPARED_ONLY=true. Saved sample reports remain usable during backend unavailability. Hobby is for personal noncommercial use. Monitor both dashboards' transfer/build allowances; no traffic capacity promise has been established.
+On Vercel Hobby, set the project root to `frontend`, `NEXT_PUBLIC_API_BASE_URL` to the Render HTTPS URL and `NEXT_PUBLIC_PREPARED_ONLY=true` to serve prepared replays. Saved weekend timing and strategy reports work during backend outages. Strategy comparisons run in the browser. Hobby is for personal noncommercial use.
+
+**Load another weekend** requests archived practice and Grand Prix qualifying from [OpenF1](https://openf1.org/docs/) from 2023 onward. The frontend waits for the job and retries temporary failures. Practice and qualifying arrive as the provider publishes them. The archive path excludes race laps and raw replay telemetry. Reopening an incomplete weekend after more sessions publish refreshes it after the cache expires.
 
 To update a weekend: `python -m tools.prepare_weekend --year 2026 --round 4 --training 1,2 --cache-only`, then `python -m tools.build_prerace_report data/prepared/2026-4 --laps 57 --pit-loss 22`, inspect coverage and assumptions, then `python -m tools.publish_reports data/reports artifacts`. Copy the published reports/catalog to frontend/public/samples. Commit immutable reports before prospective race forecasts. With uncached sessions, current upstream access requires the provider's supported authentication; never put credentials in git or the public API.
 
 Optional selected replay: `python -m tools.prepare_replay --year 2026 --round 4`. Raw cache is excluded. Revert the publishing commit to roll back. Republishing preserves old content-addressed reports. Check upstream data terms for your intended redistribution; the repository MIT license covers code, not ownership of upstream timing data.
 
-Basic checks: `python -m pytest tests -q`, `npm --prefix frontend run lint`, `npm --prefix frontend run build`. Routine CI uses synthetic fixtures; it does not download timing data.
+Run `python -m pytest tests -q`, `npm --prefix frontend run lint`, `npm --prefix frontend run test` and `npm --prefix frontend run build`. CI uses local fixtures. To check a deployment against the provider, load a weekend outside the bundled samples from the production site and open Strategy from the loaded timing view.
 
 ## Verified production pilot — 4 November 2026
 

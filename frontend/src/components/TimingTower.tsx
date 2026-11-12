@@ -1,6 +1,7 @@
 'use client';
 
-import { SessionData, DriverRow, LapHistoryEntry } from '@/lib/api';
+import type { SessionData, DriverRow } from '@/lib/api';
+import { getRaceTimingAt, type TimingRow } from '@/lib/replay-timing';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useMemo } from 'react';
 
@@ -37,7 +38,7 @@ function PosBadge({ pos }: { pos: number }) {
   if (pos === 1) return <span className={`${base} bg-yellow-400 text-black shadow-[0_0_8px_rgba(250,204,21,0.5)]`}>1</span>;
   if (pos === 2) return <span className={`${base} bg-slate-300 text-black`}>2</span>;
   if (pos === 3) return <span className={`${base} bg-orange-600 text-white`}>3</span>;
-  return <span className={`${base} bg-white/10 text-white/70`}>{pos}</span>;
+  return <span className={`${base} bg-white/10 text-white/70`}>{pos || '—'}</span>;
 }
 
 function SectorTime({ value, best }: { value: string; best: boolean }) {
@@ -51,94 +52,23 @@ function SectorTime({ value, best }: { value: string; best: boolean }) {
   );
 }
 
-interface DynamicRow extends DriverRow {
-  currentLapEntry?: LapHistoryEntry;
-  inPit?: boolean;
-  retired?: boolean;
-}
-
 export default function TimingTower({ leaderboard, sessionData, currentTime = 0, isPractice = false }: TimingTowerProps) {
-
-  // Compute dynamic leaderboard with per-lap data
-  const currentLeaderboard: DynamicRow[] = useMemo(() => {
-    if (!sessionData?.isRace || !sessionData.lapHistory || currentTime === 0) {
-      return leaderboard as DynamicRow[];
-    }
-
-    const updated: DynamicRow[] = leaderboard.map(row => {
-      const history = sessionData.lapHistory?.[row.driver];
-      if (!history || history.length === 0) return { ...row };
-
-      // Find the lap entry that is current: last lap completed before currentTime
-      let currentLapEntry = history[0];
-      for (const h of history) {
-        if (h.trel <= currentTime) currentLapEntry = h;
-        else break;
-      }
-
-      // Check if currently in pit: pitInTrel <= currentTime < pitOutTrel
-      let inPit = false;
-      for (const h of history) {
-        if (h.pitInTrel !== null && h.pitOutTrel !== null) {
-          if (h.pitInTrel <= currentTime && currentTime < h.pitOutTrel) {
-            inPit = true;
-            break;
-          }
-        } else if (h.pitInTrel !== null && h.pitOutTrel === null) {
-          // Lap with pit-in but pit-out is on the next lap row
-          if (h.pitInTrel <= currentTime) {
-            // Check if the next lap's pitOut covers us
-            const nextLapIdx = history.indexOf(h) + 1;
-            if (nextLapIdx < history.length) {
-              const nextLap = history[nextLapIdx];
-              if (nextLap.pitOutTrel !== null && currentTime < nextLap.pitOutTrel) {
-                inPit = true;
-              }
-            } else {
-              inPit = true;
-            }
-          }
-        }
-      }
-
-      // Determine if retired: driver status is 'Retired' and current time is past their last recorded lap
-      const retired = row.status === 'Retired';
-      // After their final lap, they're out
-      const lastLap = history[history.length - 1];
-      const isOut = retired && lastLap && currentTime > lastLap.trel + 30;
-
-      return {
-        ...row,
-        position: currentLapEntry?.position || row.position,
-        compound: currentLapEntry?.compound || row.compound,
-        tyreLife: currentLapEntry?.tyreLife ?? row.tyreLife,
-        S1: currentLapEntry?.S1 || row.S1,
-        S2: currentLapEntry?.S2 || row.S2,
-        S3: currentLapEntry?.S3 || row.S3,
-        bestLapStr: currentLapEntry?.lapTimeStr || row.bestLapStr,
-        currentLapEntry,
-        inPit,
-        retired: isOut,
-      };
-    });
-
-    // Sort by dynamic position (0 = no position, push to end)
-    updated.sort((a, b) => {
-      if (a.retired && !b.retired) return 1;
-      if (!a.retired && b.retired) return -1;
-      const pa = a.position || 999;
-      const pb = b.position || 999;
-      return pa - pb;
-    });
-
-    return updated;
-  }, [leaderboard, sessionData, currentTime]);
+  const replay = useMemo(() => (
+    sessionData?.isRace ? getRaceTimingAt(sessionData, currentTime) : null
+  ), [sessionData, currentTime]);
+  const currentLeaderboard: TimingRow[] = replay?.rows ?? leaderboard;
+  const gapColumn = isPractice ? 'Tyre' : replay?.isClassified ? 'Status' : 'Gap';
 
   // Collect unique compounds for legend
   const compounds = [...new Set(currentLeaderboard.map(r => r.compound))].filter(c => COMPOUND[c]);
 
   return (
     <div className="flex flex-col gap-0">
+      {replay && (
+        <p className="mb-2 text-[10px] text-white/50">
+          {replay.isClassified ? 'Final classification' : 'Last recorded laps · gap to the leader on the same lap'}
+        </p>
+      )}
       {/* ── Compound legend ───────────────────────────── */}
       <div className="flex items-center gap-3 pb-2 mb-2 border-b border-white/8 flex-wrap">
         <span className="text-[9px] uppercase tracking-widest text-white/30 font-bold">Tyre</span>
@@ -152,7 +82,7 @@ export default function TimingTower({ leaderboard, sessionData, currentTime = 0,
       {/* ── Column headers ────────────────────────────── */}
       <div className="grid items-center gap-1 mb-1 px-1"
         style={{ gridTemplateColumns: '22px 52px 40px 40px 40px 60px 44px 20px' }}>
-        {['P', 'Driver', 'S1', 'S2', 'S3', 'Time', isPractice ? 'Tyre' : 'Gap', ''].map((h, i) => (
+        {['P', 'Driver', 'S1', 'S2', 'S3', 'Time', gapColumn, ''].map((h, i) => (
           <span key={i} className={`text-[8px] font-bold uppercase tracking-widest text-white/25 ${i >= 2 && i <= 4 ? 'text-center' : i >= 5 ? 'text-right' : ''}`}>
             {h}
           </span>
@@ -164,7 +94,10 @@ export default function TimingTower({ leaderboard, sessionData, currentTime = 0,
         <AnimatePresence>
           {currentLeaderboard.map(row => {
             const isRetired = row.retired;
-            const isInPit = (row as DynamicRow).inPit;
+            const isInPit = row.inPit;
+            const gap = replay?.isClassified
+              ? (isRetired ? 'DNF' : row.classification || '—')
+              : (!replay && row.position === 1 ? 'LEAD' : row.gap || (replay ? '—' : '+0.000'));
 
             return (
               <motion.div
@@ -209,16 +142,16 @@ export default function TimingTower({ leaderboard, sessionData, currentTime = 0,
                   {row.bestLapStr}
                 </span>
 
-                {/* Gap / Practice tyre life */}
-                <span className="font-mono text-[10px] text-right tabular-nums">
+                {/* Gap / status / practice tyre life */}
+                <span className="font-mono text-[10px] text-right tabular-nums" title={row.gapDetail}>
                   {isPractice ? (
                     <span className="text-white/50">{row.tyreLife > 0 ? `${row.tyreLife}L` : '—'}</span>
-                  ) : row.position === 1 ? (
+                  ) : gap === 'LEAD' ? (
                     <span className="text-yellow-400 font-bold text-[9px]">LEAD</span>
                   ) : isRetired ? (
                     <span className="text-red-500/60 text-[9px]">DNF</span>
                   ) : (
-                    <span className="text-red-400">{row.gap || '+0.000'}</span>
+                    <span className={replay?.isClassified ? 'text-[9px] text-white/50' : gap === '—' ? 'text-white/50' : 'text-red-400'}>{gap}</span>
                   )}
                 </span>
 

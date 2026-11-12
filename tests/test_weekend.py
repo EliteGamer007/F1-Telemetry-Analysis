@@ -1,7 +1,7 @@
 import pytest
 from race_strategy.regimes import era_for, eligible_events
 from race_strategy.features import clean_laps, summarize_stints
-from race_strategy.weekend import validate_bundle
+from race_strategy.weekend import normalize_session, validate_bundle
 
 
 def lap(**updates):
@@ -51,3 +51,29 @@ def test_future_session_rejected():
                   sessions=[dict(code="Q", end="2026-04-02T10:00:00Z")], laps=[])
     with pytest.raises(ValueError, match="cutoff"):
         validate_bundle(bundle)
+
+
+@pytest.mark.parametrize("with_status", [True, False])
+def test_qualifying_phase_follows_session_status_with_red_flag_restart(with_status):
+    from types import SimpleNamespace
+
+    import pandas as pd
+    from fastf1.core import Laps
+
+    status = pd.DataFrame({
+        "Time": pd.to_timedelta([10, 30, 40, 60, 90, 110, 130, 150], unit="s"),
+        "Status": ["Started", "Aborted", "Started", "Finished", "Started", "Finished", "Started", "Ends"],
+    })
+    session = SimpleNamespace(name="Qualifying", _QUALI_LIKE_SESSIONS=("Qualifying",),
+                              _session_split_times=None, session_status=status if with_status else None)
+    row = dict(Driver="NOR", Stint=1, Compound="SOFT", TyreLife=1, IsAccurate=True,
+               Deleted=False, PitInTime=pd.NaT, PitOutTime=pd.NaT, TrackStatus="1", FreshTyre=True)
+    session.laps = Laps([
+        dict(row, LapNumber=number, LapStartTime=pd.Timedelta(seconds=start),
+             Time=pd.Timedelta(seconds=start + duration), LapTime=pd.Timedelta(seconds=duration))
+        for number, start, duration in [(1, 20, 7), (2, 42, 8), (3, 92, 4), (4, 132, 5), (5, 151, 6)]
+    ], session=session)
+
+    phases = [lap.get("phase") for lap in normalize_session(session, "Q")]
+
+    assert phases == (["Q1", "Q1", "Q2", "Q3", None] if with_status else [None] * 5)

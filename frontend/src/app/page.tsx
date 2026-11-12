@@ -4,6 +4,10 @@ import { useEffect, useState, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { fetchSchedule, fetchTrack, fetchSession, ScheduleRace, TrackData, SessionData, PUBLIC_MODE } from '@/lib/api';
 import PreRaceStrategy from '@/components/PreRaceStrategy';
+import RaceWeekend from '@/components/RaceWeekend';
+import StrategySandbox, { type SandboxTarget } from '@/components/StrategySandbox';
+import type { LoadedWeekend } from '@/lib/archiveTiming';
+import type { TimingSnapshot, TimingWeekend } from '@/lib/weekendTiming';
 import TrackMap from '@/components/TrackMap';
 import TimingTower from '@/components/TimingTower';
 import LapAnalysis from '@/components/LapAnalysis';
@@ -14,6 +18,13 @@ import QualifyingDriverCards from '@/components/QualifyingDriverCards';
 const YEARS = [2026, 2025, 2024];
 
 type Tab = 'animation' | 'lapanalysis' | 'timedelta';
+type Workspace = 'weekend' | 'what-if' | 'replay' | 'report';
+
+const WORKSPACES = [
+  { id: 'weekend', label: 'Race Weekend' },
+  { id: 'what-if', label: 'Strategy' },
+  { id: 'replay', label: 'Replay & analysis' },
+] as const;
 
 function Spinner({ status }: { status: string }) {
   const stages = [
@@ -63,7 +74,11 @@ function StatusBar({ message }: { message: string }) {
 }
 
 export default function Home() {
-  const [workspace, setWorkspace] = useState<'strategy' | 'replay'>('strategy');
+  const [workspace, setWorkspace] = useState<Workspace>('weekend');
+  const [sandboxOpened, setSandboxOpened] = useState(false);
+  const [sandboxTarget, setSandboxTarget] = useState<(SandboxTarget & { revision: number })>();
+  const [loadedWeekends, setLoadedWeekends] = useState<LoadedWeekend[]>([]);
+  const [reportTarget, setReportTarget] = useState<SandboxTarget>();
   const [year, setYear] = useState(2026);
   const [races, setRaces] = useState<ScheduleRace[]>([]);
   const [selectedRace, setSelectedRace] = useState('');
@@ -80,6 +95,37 @@ export default function Home() {
   const [focusedDriver, setFocusedDriver] = useState<string | null>(null);
   const [seekToTrel, setSeekToTrel] = useState<number | null>(null);
 
+  function openWorkspace(next: Workspace) {
+    if (next === 'what-if') setSandboxOpened(true);
+    setWorkspace(next);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  function openWhatIf(year: number, round: number, driver: string) {
+    setSandboxTarget(previous => {
+      if (previous?.year === year && previous.round === round && previous.driver === driver) return previous;
+      return { year, round, driver, revision: (previous?.revision ?? 0) + 1 };
+    });
+    openWorkspace('what-if');
+  }
+
+  function rememberWeekend(weekend: TimingWeekend, snapshot: TimingSnapshot) {
+    setLoadedWeekends(previous => [{ weekend, snapshot }, ...previous.filter(entry => entry.weekend.file !== weekend.file)].slice(0, 10));
+    setSandboxTarget(previous => ({ year: weekend.year, round: weekend.round, driver: '', revision: (previous?.revision ?? 0) + 1 }));
+  }
+
+  const rememberSandboxTarget = useCallback((target: SandboxTarget) => {
+    setSandboxTarget(previous => {
+      if (previous?.year === target.year && previous.round === target.round && previous.driver === target.driver) return previous;
+      return { ...target, revision: previous?.revision ?? 0 };
+    });
+  }, []);
+
+  function openReport(year: number, round: number, driver: string) {
+    setReportTarget({ year, round, driver });
+    openWorkspace('report');
+  }
+
   // Handle "Follow fastest lap" from driver cards
   const handleFocusDriver = useCallback((driver: string | null, startTrel: number) => {
     setFocusedDriver(driver);
@@ -93,7 +139,12 @@ export default function Home() {
     if (workspace !== 'replay') return;
     let active = true;
     fetchSchedule(year)
-      .then(r => { if (active) { setRaces(r); setSelectedRace(r[0]?.EventName ?? ''); setError(''); } })
+      .then(r => {
+        if (!active) return;
+        setRaces(r);
+        setSelectedRace(previous => r.some(race => race.EventName === previous) ? previous : r[0]?.EventName ?? '');
+        setError('');
+      })
       .catch(() => { if (active) setError('The data service may be waking up. Try again shortly.'); });
     return () => { active = false; };
   }, [year, workspace]);
@@ -150,10 +201,12 @@ export default function Home() {
             <div className="w-7 h-7 bg-red-500 rounded-md flex items-center justify-center text-sm font-black">F1</div>
             <span className="font-bold text-base tracking-tight">Telemetry Analysis</span>
           </div>
-          <div className="ml-auto flex bg-white/5 border border-white/10 rounded-lg p-1 text-xs sm:text-sm">
-            <button onClick={() => setWorkspace('strategy')} className={`px-3 py-1.5 rounded-md font-semibold ${workspace === 'strategy' ? 'bg-red-500 text-white' : 'text-white/50 hover:text-white'}`}>Strategy lab</button>
-            <button onClick={() => setWorkspace('replay')} className={`px-3 py-1.5 rounded-md font-semibold ${workspace === 'replay' ? 'bg-red-500 text-white' : 'text-white/50 hover:text-white'}`}>Replay & analysis</button>
-          </div>
+          <nav aria-label="Workspace" className="ml-auto flex flex-wrap gap-1 rounded-lg border border-white/10 bg-white/5 p-1 text-xs sm:text-sm">
+            {WORKSPACES.map(item => {
+              const active = workspace === item.id || (workspace === 'report' && item.id === 'weekend');
+              return <button key={item.id} type="button" onClick={() => openWorkspace(item.id)} aria-pressed={active} className={`rounded-md px-2.5 py-1.5 font-semibold sm:px-3 ${active ? 'bg-red-500 text-white' : 'text-white/60 hover:text-white'}`}>{item.label}</button>;
+            })}
+          </nav>
           {workspace === 'replay' && sessionData && (
             <span className="text-white/40 text-sm">{selectedRace} · {year} · {sessionType === 'Qualifying' || sessionType === 'Sprint Quali' ? qualSession : sessionType}</span>
           )}
@@ -161,7 +214,17 @@ export default function Home() {
       </header>
 
       <main className="max-w-[1600px] mx-auto px-4 sm:px-6 py-6 flex flex-col gap-6">
-        {workspace === 'strategy' ? <PreRaceStrategy /> : <>
+        <div hidden={workspace !== 'weekend'}>
+          <RaceWeekend onWhatIf={openWhatIf} onReport={openReport} loadedWeekends={loadedWeekends} onWeekendLoaded={rememberWeekend} />
+        </div>
+        {sandboxOpened && <div hidden={workspace !== 'what-if'}>
+          <StrategySandbox active={workspace === 'what-if'} key={sandboxTarget?.revision ?? 0} target={sandboxTarget} loadedWeekends={loadedWeekends} onTargetChange={rememberSandboxTarget} onOpenWeekend={() => openWorkspace('weekend')} />
+        </div>}
+        {workspace === 'report' && <>
+          <button type="button" onClick={() => openWorkspace('weekend')} className="w-fit rounded-md border border-white/15 bg-white/5 px-3 py-2 text-sm text-zinc-300 hover:bg-white/10">← Race Weekend</button>
+          <PreRaceStrategy initialWeekend={reportTarget ? `${reportTarget.year}-${reportTarget.round}` : undefined} initialDriver={reportTarget?.driver} />
+        </>}
+        {workspace === 'replay' && <>
         {PUBLIC_MODE && <p className="text-xs text-white/45">Prepared historical replays · select a supported season and race. New raw data is processed offline to keep the public service within free hosting limits.</p>}
         {/* Session Selector */}
         <div className="bg-white/[0.03] rounded-2xl border border-white/10 p-5">
@@ -172,7 +235,7 @@ export default function Home() {
               <label className="block text-white/40 text-xs mb-1.5 uppercase tracking-wider">Year</label>
               <div className="flex gap-1.5">
                 {YEARS.map(y => (
-                  <button key={y} onClick={() => { setYear(y); setRaces([]); setSelectedRace(''); setSessionData(null); setTrackData(null); }}
+                  <button key={y} disabled={loading} onClick={() => { if (y === year) return; setYear(y); setRaces([]); setSelectedRace(''); setSessionData(null); setTrackData(null); }}
                     className={`px-3 py-1.5 rounded-lg text-sm font-semibold transition-all ${year === y ? 'bg-red-500 text-white' : 'bg-white/10 text-white/60 hover:bg-white/20'}`}>
                     {y}
                   </button>
@@ -232,7 +295,7 @@ export default function Home() {
           )}
         </div>
 
-        {PUBLIC_MODE && !selectedRace && !error && <p role="status" className="text-sm text-white/50">No prepared replay is available for this season. Select another season, or explore the prepared weekends in Strategy lab.</p>}
+        {PUBLIC_MODE && !selectedRace && !error && <p role="status" className="text-sm text-white/50">No prepared replay is available for this season. Select another season or explore Race Weekend.</p>}
         {/* Loading */}
         {loading && <Spinner status={status} />}
 

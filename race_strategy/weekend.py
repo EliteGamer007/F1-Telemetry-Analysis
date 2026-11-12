@@ -33,10 +33,28 @@ def validate_bundle(bundle):
 
 def normalize_session(session, code):
     import pandas as pd
+
+    laps = session.laps
+    phases = {}
+    if code == "Q":
+        from fastf1.exceptions import DataNotLoadedError
+
+        try:
+            parts = laps.split_qualifying_sessions()
+        except (DataNotLoadedError, ValueError, IndexError):
+            # The timing observations are still usable if session status is unavailable.
+            parts = ()
+        phases = {
+            index: phase
+            for phase, part in zip(("Q1", "Q2", "Q3"), parts)
+            if part is not None
+            for index in part.index
+        }
+
     rows = []
     def number(value):
         return None if pd.isna(value) else float(value)
-    for _, lap in session.laps.iterrows():
+    for index, lap in laps.iterrows():
         if pd.isna(lap.get("Stint")) or pd.isna(lap.get("LapNumber")):
             continue
         seconds = lap["LapTime"].total_seconds() if pd.notna(lap["LapTime"]) else None
@@ -48,6 +66,8 @@ def normalize_session(session, code):
                          pit_in=bool(pd.notna(lap["PitInTime"])), pit_out=bool(pd.notna(lap["PitOutTime"])),
                          track_status=str(lap["TrackStatus"]),
                          fresh=None if pd.isna(lap["FreshTyre"]) else bool(lap["FreshTyre"])))
+        if index in phases:
+            rows[-1]["phase"] = phases[index]
     return rows
 
 

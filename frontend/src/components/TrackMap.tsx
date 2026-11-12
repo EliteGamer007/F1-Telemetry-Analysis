@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useRef, useCallback, useState } from 'react';
-import { TrackData, SessionData, TrackStatusEvent } from '@/lib/api';
+import React, { useEffect, useLayoutEffect, useRef, useCallback, useState } from 'react';
+import type { TrackData, SessionData, TrackStatusEvent } from '@/lib/api';
+import { getRaceLapAt } from '@/lib/replay-timing';
 
 interface TrackMapProps {
   trackData: TrackData;
@@ -35,18 +36,18 @@ export default function TrackMap({ trackData, sessionData, onTimeUpdate, focused
   const isPanning = useRef(false);
   const lastPan = useRef({ x: 0, y: 0 });
   const dprRef = useRef(1);
-  const lastReportedTime = useRef<number>(-1);
+  const lastReportedTime = useRef(0);
 
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [currentTime, setCurrentTime] = useState(0);
   const [zoom, setZoom] = useState(1);
-  const [currentLap, setCurrentLap] = useState(1);
-  const [currentFlag, setCurrentFlag] = useState<TrackStatusEvent | null>(null);
-
-  const maxDuration = sessionData.maxDuration;
+  const { isRace, leaderboard, maxDuration, lapHistory, totalLaps } = sessionData;
   const { track, corners, bounds } = trackData;
-  const drivers = sessionData.leaderboard;
+  const drivers = React.useMemo(() => (
+    isRace ? [...leaderboard].sort((a, b) => a.driver.localeCompare(b.driver)) : leaderboard
+  ), [isRace, leaderboard]);
+  const currentLap = isRace ? getRaceLapAt(lapHistory, currentTime, totalLaps) : null;
   const telemetry = sessionData.telemetry;
   const trackStatusEvents = React.useMemo(() => sessionData.trackStatusEvents ?? [], [sessionData.trackStatusEvents]);
   const trafficIncidents = React.useMemo(() => sessionData.trafficIncidents ?? [], [sessionData.trafficIncidents]);
@@ -120,6 +121,7 @@ export default function TrackMap({ trackData, sessionData, onTimeUpdate, focused
     }
     return current;
   }, [trackStatusEvents]);
+  const currentFlag = getStatusAt(currentTime);
 
   // HiDPI canvas resize
   const resizeCanvas = useCallback(() => {
@@ -277,22 +279,18 @@ export default function TrackMap({ trackData, sessionData, onTimeUpdate, focused
 
     // Build active traffic map for this frame
     const TRAFFIC_WINDOW = 8;
-    for (const inc of trafficIncidents) {
-      if (Math.abs(inc.trel - t) < TRAFFIC_WINDOW) {
-        // Fade based on how close to the incident time
-        const age = Math.abs(inc.trel - t);
-        const alpha_scale = 1 - (age / TRAFFIC_WINDOW);
-        if (alpha_scale > 0) {
-          if (!hasTraffic[inc.driver1] || inc.severity === 'red') hasTraffic[inc.driver1] = inc.color;
-          if (!hasTraffic[inc.driver2] || inc.severity === 'red') hasTraffic[inc.driver2] = inc.color;
-        }
-      }
+    const activeTraffic = trafficIncidents.filter(inc =>
+      (!isRace || inc.trel <= t) && Math.abs(inc.trel - t) < TRAFFIC_WINDOW
+    );
+    for (const inc of activeTraffic) {
+      if (!hasTraffic[inc.driver1] || inc.severity === 'red') hasTraffic[inc.driver1] = inc.color;
+      if (!hasTraffic[inc.driver2] || inc.severity === 'red') hasTraffic[inc.driver2] = inc.color;
     }
 
     for (const row of drivers) {
       const drv = row.driver;
       const tel = driverTelArrays[drv];
-      if (!tel) continue;
+      if (!tel || (isRace && (!tel.trels.length || t < tel.trels[0]))) continue;
 
       const clampedT = Math.min(t, tel.maxTrel);
       const isGhosted = t > tel.maxTrel + 5;
@@ -326,9 +324,7 @@ export default function TrackMap({ trackData, sessionData, onTimeUpdate, focused
 
       // Traffic glow ring
       if (trafficColor && !isGhosted) {
-        const incident = trafficIncidents.find(inc =>
-          (inc.driver1 === drv || inc.driver2 === drv) && Math.abs(inc.trel - t) < TRAFFIC_WINDOW
-        );
+        const incident = activeTraffic.find(inc => inc.driver1 === drv || inc.driver2 === drv);
         const incAge = incident ? Math.abs(incident.trel - t) : 0;
         const glowAlpha = Math.max(0, 1 - incAge / TRAFFIC_WINDOW);
         ctx.save();
@@ -397,19 +393,27 @@ export default function TrackMap({ trackData, sessionData, onTimeUpdate, focused
     }
 
     ctx.restore();
-  }, [track, corners, drivers, driverTelArrays, interp, toCanvas, trackArrays, getStatusAt, focusedDriverState, trafficIncidents]);
+  }, [track, corners, drivers, driverTelArrays, interp, toCanvas, trackArrays, getStatusAt, focusedDriverState, trafficIncidents, isRace]);
+
+  const updateTime = useCallback((time: number, reportImmediately = true) => {
+    timeRef.current = time;
+    setCurrentTime(time);
+    if (reportImmediately || Math.abs(time - lastReportedTime.current) > 0.5) {
+      lastReportedTime.current = time;
+      onTimeUpdate?.(time);
+    }
+    draw(time);
+  }, [draw, onTimeUpdate]);
+
+  useLayoutEffect(() => {
+    onTimeUpdate?.(timeRef.current);
+  }, [onTimeUpdate]);
 
   useEffect(() => {
     if (seekTo === undefined || seekTo === null) return;
-    const frame = requestAnimationFrame(() => {
-      timeRef.current = seekTo;
-      setCurrentTime(seekTo);
-      setCurrentFlag(getStatusAt(seekTo));
-      onTimeUpdate?.(seekTo);
-      draw(seekTo);
-    });
+    const frame = requestAnimationFrame(() => updateTime(seekTo));
     return () => cancelAnimationFrame(frame);
-  }, [seekTo, draw, getStatusAt, onTimeUpdate]);
+  }, [seekTo, updateTime]);
 
   // ── Animation loop ─────────────────────────────────────────
   const animate = useCallback(function animateFrame(ts: number) {
@@ -417,35 +421,15 @@ export default function TrackMap({ trackData, sessionData, onTimeUpdate, focused
     if (lastTimestampRef.current === null) lastTimestampRef.current = ts;
     const dt = (ts - lastTimestampRef.current) / 1000;
     lastTimestampRef.current = ts;
-    timeRef.current = Math.min(timeRef.current + dt * speedRef.current, maxDuration);
-
-    // Compute current lap from leader's lap history
-    if (sessionData.isRace && sessionData.lapHistory) {
-      const leader = sessionData.leaderboard[0]?.driver;
-      if (leader && sessionData.lapHistory[leader]) {
-        const history = sessionData.lapHistory[leader];
-        let lap = 1;
-        for (const h of history) {
-          if (h.trel <= timeRef.current) lap = h.lap;
-          else break;
-        }
-        setCurrentLap(lap);
-      }
-    }
-
-    // Current flag
-    setCurrentFlag(getStatusAt(timeRef.current));
-
-    if (onTimeUpdate && Math.abs(timeRef.current - lastReportedTime.current) > 0.5) {
-      onTimeUpdate(timeRef.current);
-      lastReportedTime.current = timeRef.current;
-    }
-
-    setCurrentTime(timeRef.current);
-    draw(timeRef.current);
-    if (timeRef.current < maxDuration) animRef.current = requestAnimationFrame(animateFrame);
+    const time = Math.min(timeRef.current + dt * speedRef.current, maxDuration);
+    updateTime(time, time === maxDuration);
+    if (time < maxDuration) animRef.current = requestAnimationFrame(animateFrame);
     else { setPlaying(false); playingRef.current = false; }
-  }, [draw, maxDuration, sessionData, getStatusAt, onTimeUpdate]);
+  }, [maxDuration, updateTime]);
+
+  useEffect(() => () => {
+    cancelAnimationFrame(animRef.current);
+  }, []);
 
   // Resize + redraw on mount
   useEffect(() => {
@@ -464,8 +448,9 @@ export default function TrackMap({ trackData, sessionData, onTimeUpdate, focused
       lastTimestampRef.current = null;
       cancelAnimationFrame(animRef.current);
       setPlaying(false);
+      updateTime(timeRef.current);
     } else {
-      if (timeRef.current >= maxDuration) timeRef.current = 0;
+      if (timeRef.current >= maxDuration) updateTime(0);
       playingRef.current = true;
       setPlaying(true);
       lastTimestampRef.current = null;
@@ -478,31 +463,7 @@ export default function TrackMap({ trackData, sessionData, onTimeUpdate, focused
   const zoomOut = () => { zoomRef.current = Math.max(0.3, zoomRef.current / 1.25); setZoom(zoomRef.current); };
 
   const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const t = parseFloat(e.target.value);
-    timeRef.current = t;
-    setCurrentTime(t);
-
-    // Update lap on seek
-    if (sessionData.isRace && sessionData.lapHistory) {
-      const leader = sessionData.leaderboard[0]?.driver;
-      if (leader && sessionData.lapHistory[leader]) {
-        const history = sessionData.lapHistory[leader];
-        let lap = 1;
-        for (const h of history) {
-          if (h.trel <= t) lap = h.lap;
-          else break;
-        }
-        setCurrentLap(lap);
-      }
-    }
-
-    setCurrentFlag(getStatusAt(t));
-
-    if (onTimeUpdate) {
-      onTimeUpdate(t);
-      lastReportedTime.current = t;
-    }
-    draw(t);
+    updateTime(parseFloat(e.target.value));
   };
 
   const handleWheel = (e: React.WheelEvent) => {
@@ -550,11 +511,11 @@ export default function TrackMap({ trackData, sessionData, onTimeUpdate, focused
         {/* Lap Counter / Time Remaining */}
         <div className="absolute top-3 left-3 bg-black/70 border border-white/15 px-3 py-1.5 rounded-lg flex flex-col items-center shadow-lg backdrop-blur z-10">
           <span className="text-[9px] uppercase tracking-widest text-white/40 font-bold mb-0.5">
-            {sessionData.isRace ? 'Lap' : 'Time'}
+            {isRace ? 'Lap' : 'Time'}
           </span>
           <span className="font-mono font-black text-white text-lg leading-none">
-            {sessionData.isRace ? (
-              <>{currentLap} <span className="text-white/30 text-sm font-semibold">/ {sessionData.totalLaps || '-'}</span></>
+            {isRace ? (
+              <>{currentLap} <span className="text-white/30 text-sm font-semibold">/ {totalLaps || '-'}</span></>
             ) : (
               fmt(maxDuration - currentTime)
             )}
@@ -595,11 +556,11 @@ export default function TrackMap({ trackData, sessionData, onTimeUpdate, focused
         <div className="flex items-center gap-3">
           <span className="text-white/40 text-[11px] font-mono w-12">{fmt(currentTime)}</span>
           <div className="relative flex-1">
-            <input type="range" min={0} max={maxDuration} step={0.1}
+            <input type="range" aria-label="Replay time" min={0} max={maxDuration} step={isRace ? 'any' : 0.1}
               value={currentTime} onChange={handleSeek}
               className="w-full cursor-pointer" />
             {/* Flag markers on scrubber */}
-            {trackStatusEvents.filter(e => e.status !== 'AllClear').map((ev, i) => {
+            {trackStatusEvents.filter(e => e.status !== 'AllClear' && (!isRace || (e.trel >= 0 && e.trel <= currentTime))).map((ev, i) => {
               const pct = (ev.trel / maxDuration) * 100;
               const style = STATUS_STYLE[ev.status];
               return (
@@ -620,7 +581,7 @@ export default function TrackMap({ trackData, sessionData, onTimeUpdate, focused
             className={`px-5 py-1.5 rounded-lg font-bold text-sm transition-all ${playing ? 'bg-red-600 hover:bg-red-700' : 'bg-red-500 hover:bg-red-600'} text-white`}>
             {playing ? '⏸ Pause' : '▶ Play'}
           </button>
-          <button onClick={() => { timeRef.current = 0; setCurrentTime(0); setCurrentFlag(null); draw(0); }}
+          <button onClick={() => updateTime(0)} aria-label="Return to replay start"
             className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-sm transition">⏮</button>
 
           {/* Flag indicator next to buttons */}

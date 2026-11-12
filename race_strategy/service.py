@@ -1,5 +1,6 @@
 """Public runtime: stdlib + FastAPI. No FastF1, pandas, NumPy or model training."""
 from collections import OrderedDict
+from contextlib import asynccontextmanager
 from hashlib import sha256
 from pathlib import Path
 import json
@@ -9,13 +10,22 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, Response
+from .openf1_timing import ArchiveUnavailable, OpenF1Archive, TimingJobs
 
 DEFAULT_ROOT=Path(__file__).resolve().parents[1]/"artifacts"
 
 
-def create_app(root=None,read_limit=None):
+def create_app(root=None,read_limit=None,openf1=None):
     root=Path(root or os.getenv("F1_ARTIFACT_DIR",DEFAULT_ROOT))
-    app=FastAPI(title="F1 Telemetry & Strategy",version="3.0.0")
+    archive = openf1 or OpenF1Archive()
+    timing_jobs = TimingJobs(archive)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        yield
+        timing_jobs.pool.shutdown(wait=False, cancel_futures=True)
+
+    app=FastAPI(title="F1 Telemetry & Strategy",version="3.0.0",lifespan=lifespan)
     app.add_middleware(CORSMiddleware,allow_origins=os.getenv("CORS_ORIGINS","http://localhost:3000").split(","),allow_methods=["GET","POST"],allow_headers=["Content-Type","If-None-Match"],expose_headers=["ETag","Retry-After"])
     app.add_middleware(GZipMiddleware,minimum_size=1000)
     limit=read_limit or int(os.getenv("READ_LIMIT_PER_MINUTE","120"))
@@ -56,7 +66,7 @@ def create_app(root=None,read_limit=None):
 
     @app.get("/health")
     async def health():
-        return dict(status="ok",mode="prepared-only",custom_compute=False,version="3.0.0")
+        return dict(status="ok",mode="prepared-only",custom_compute=False,version="3.0.0",timing_archive="OpenF1")
 
     @app.get("/api/strategy/weekends")
     async def weekends():
@@ -82,6 +92,40 @@ def create_app(root=None,read_limit=None):
     @app.get("/api/strategy/jobs/{job_id}")
     async def jobs(job_id:str):
         raise HTTPException(404,"No runtime jobs: this deployment uses prepared scenarios only")
+
+    def archived_meetings(year):
+        try:
+            return archive.meetings(year)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except ArchiveUnavailable as exc:
+            raise HTTPException(503, str(exc), headers={"Retry-After": "60"}) from exc
+
+    def timing_job_response(result):
+        if result["status"] == "pending":
+            return JSONResponse(result, status_code=202, headers={"Retry-After": "2", "Cache-Control": "no-store"})
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/timing/meetings/{year}")
+    def timing_meetings(year: int):
+        return dict(meetings=archived_meetings(year))
+
+    @app.post("/api/timing/meetings/{year}/{meeting_key}")
+    def start_timing_job(year: int, meeting_key: int):
+        meeting = next((row for row in archived_meetings(year) if row["meeting_key"] == meeting_key), None)
+        if meeting is None:
+            raise HTTPException(404, "This meeting is unavailable in the OpenF1 archive.")
+        try:
+            return timing_job_response(timing_jobs.lookup((year, meeting_key), meeting))
+        except ArchiveUnavailable as exc:
+            raise HTTPException(503, str(exc), headers={"Retry-After": "10"}) from exc
+
+    @app.get("/api/timing/meetings/{year}/{meeting_key}")
+    def poll_timing_job(year: int, meeting_key: int):
+        result = timing_jobs.lookup((year, meeting_key))
+        if result is None:
+            raise HTTPException(404, "This timing job has expired. Load the weekend again.")
+        return timing_job_response(result)
 
     @app.get("/api/replay/{year}/{round_number}/manifest")
     async def replay_manifest(year:int,round_number:int):
