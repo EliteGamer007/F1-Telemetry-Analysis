@@ -90,6 +90,70 @@ def test_openf1_route_shares_completed_result_and_rejects_unknown_keys():
         assert calls.count("sessions") == calls.count("meetings") == 1
 
 
+def test_archive_reloads_evicted_weekends_and_keeps_recent_results():
+    from race_strategy.openf1_timing import ArchiveUnavailable, TimingJobs
+
+    calls = []
+
+    class Archive:
+        def prepare(self, meeting):
+            key = meeting["meeting_key"]
+            calls.append(key)
+            if key == 1307:
+                raise ArchiveUnavailable("Source unavailable")
+            return {**meeting, "missing": []}, {"evidence_complete": True}
+
+    jobs = TimingJobs(Archive())
+
+    def request(key):
+        identity = (2025, key)
+        result = jobs.lookup(identity, {"meeting_key": key})
+        deadline = time.monotonic() + 2
+        while result["status"] == "pending" and time.monotonic() < deadline:
+            time.sleep(0.005)
+            result = jobs.lookup(identity)
+        return result
+
+    try:
+        for key in range(1301, 1306):
+            assert request(key)["status"] == "ready"
+        assert request(1301)["status"] == "ready"  # A cache hit keeps this weekend recent.
+        assert request(1306)["status"] == "ready"
+        assert jobs.lookup((2025, 1302)) is None
+        assert request(1307)["status"] == "failed"
+        assert jobs.lookup((2025, 1303))["status"] == "ready"
+        assert request(1302)["status"] == "ready"
+        assert calls == [1301, 1302, 1303, 1304, 1305, 1306, 1307, 1302]
+    finally:
+        jobs.pool.shutdown()
+
+
+def test_archive_queue_deduplicates_a_request_while_both_slots_are_in_use():
+    from threading import Event
+    from race_strategy.openf1_timing import ArchiveUnavailable, TimingJobs
+
+    unblock = Event()
+    calls = []
+
+    class Archive:
+        def prepare(self, meeting):
+            unblock.wait(2)
+            calls.append(meeting["meeting_key"])
+            return {**meeting, "missing": []}, {"evidence_complete": True}
+
+    jobs = TimingJobs(Archive())
+    try:
+        for key in (1301, 1302, 1301):
+            assert jobs.lookup((2025, key), {"meeting_key": key})["status"] == "pending"
+        with pytest.raises(ArchiveUnavailable, match="busy"):
+            jobs.lookup((2025, 1303), {"meeting_key": 1303})
+    finally:
+        unblock.set()
+        jobs.pool.shutdown()
+
+    assert calls == [1301, 1302]
+
+
 def test_openf1_keeps_timing_when_supporting_archive_requests_fail():
     from race_strategy.openf1_timing import ArchiveUnavailable, OpenF1Archive
 

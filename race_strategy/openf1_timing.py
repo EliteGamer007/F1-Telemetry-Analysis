@@ -276,46 +276,51 @@ class OpenF1Archive:
 
 
 class TimingJobs:
+    CACHE_SIZE = 5
+    QUEUE_SIZE = 2
+
     def __init__(self, archive):
         self.archive = archive
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="openf1")
         self.lock = Lock()
-        self.jobs = OrderedDict()
+        self.pending = set()
+        self.completed = OrderedDict()
+        self.failures = OrderedDict()
 
-    def _prepare(self, meeting):
+    def _prepare(self, key, meeting):
         try:
             weekend, snapshot = self.archive.prepare(meeting)
             result = dict(status="ready", message="OpenF1 archive timing ready.", weekend=weekend, snapshot=snapshot)
+            ttl = 180 if weekend["missing"] or not snapshot["evidence_complete"] else 21_600
         except ArchiveUnavailable as exc:
             result = dict(status="failed", message=str(exc))
+            ttl = 60
         except Exception:
             logging.getLogger(__name__).exception("OpenF1 weekend preparation failed")
             result = dict(status="failed", message="OpenF1 timing could not be prepared. Retry in a minute.")
-        return result, time.monotonic()
+            ttl = 60
+
+        with self.lock:
+            self.pending.remove(key)
+            cache = self.completed if result["status"] == "ready" else self.failures
+            cache[key] = result, time.monotonic() + ttl
+            if len(cache) > self.CACHE_SIZE:
+                cache.popitem(last=False)
 
     def lookup(self, key, meeting=None):
-        now = time.monotonic()
         with self.lock:
-            if key in self.jobs:
-                future = self.jobs[key]
-                if not future.done():
-                    return dict(status="pending", message="Preparing the archived weekend from OpenF1.")
-                result, finished = future.result()
-                if result["status"] == "failed":
-                    ttl = 60
-                elif result["weekend"]["missing"] or not result["snapshot"]["evidence_complete"]:
-                    ttl = 180
-                else:
-                    ttl = 21_600
-                if meeting is None or now - finished < ttl:
-                    self.jobs.move_to_end(key)
-                    return result
+            if key in self.pending:
+                return dict(status="pending", message="Preparing the archived weekend from OpenF1.")
+            cache = self.completed if key in self.completed else self.failures
+            saved = cache.get(key)
+            if saved and (meeting is None or time.monotonic() < saved[1]):
+                cache.move_to_end(key)
+                return saved[0]
             if meeting is None:
                 return None
-            if sum(not future.done() for future in self.jobs.values()) >= 2:
+            if len(self.pending) >= self.QUEUE_SIZE:
                 raise ArchiveUnavailable("Weekend preparation is busy. Retry shortly.")
-            if len(self.jobs) >= 16 and key not in self.jobs:
-                oldest = next(job for job, future in self.jobs.items() if future.done())
-                del self.jobs[oldest]
-            self.jobs[key] = self.pool.submit(self._prepare, meeting)
+            self.pool.submit(self._prepare, key, meeting)
+            self.pending.add(key)
+            cache.pop(key, None)
             return dict(status="pending", message="Preparing the archived weekend from OpenF1.")

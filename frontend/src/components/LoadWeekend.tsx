@@ -150,8 +150,8 @@ export default function LoadWeekend({ onLoaded }: { onLoaded: (weekend: TimingWe
           <button className={BUTTON} type="button" disabled={busy || !meeting} onClick={load}>{error ? 'Retry load' : 'Load timing'}</button>
         </div>
         {catalogError && <p role="alert" className="text-xs text-rose-200">{catalogError} <button type="button" className="underline" onClick={() => { setCatalogError(''); retryCatalog(attempt => attempt + 1); }}>Retry</button></p>}
-        {error && <p role="alert" className="text-xs text-rose-200">{error}</p>}
       </section>}
+      {error && <p role="alert" className="text-xs text-rose-200">{error}</p>}
       {busy && <div className="flex items-center gap-3 text-xs text-zinc-300">
         <p role="status" className="min-w-0"><span aria-hidden="true" className="mr-2 inline-block size-2 animate-pulse rounded-full bg-rose-400" />{message}</p>
         <button type="button" className="shrink-0 underline" onClick={() => request.current?.abort()}>Cancel</button>

@@ -20,6 +20,7 @@ const YEARS = [2026, 2025, 2024];
 type Tab = 'animation' | 'lapanalysis' | 'timedelta';
 type Workspace = 'weekend' | 'what-if' | 'replay' | 'report';
 
+const MAX_ARCHIVE_WEEKENDS = 5;
 const WORKSPACES = [
   { id: 'weekend', label: 'Race Weekend' },
   { id: 'what-if', label: 'Strategy' },
@@ -110,7 +111,7 @@ export default function Home() {
   }
 
   function rememberWeekend(weekend: TimingWeekend, snapshot: TimingSnapshot) {
-    setLoadedWeekends(previous => [{ weekend, snapshot }, ...previous.filter(entry => entry.weekend.file !== weekend.file)].slice(0, 10));
+    setLoadedWeekends(previous => [{ weekend, snapshot }, ...previous.filter(entry => entry.weekend.file !== weekend.file)].slice(0, MAX_ARCHIVE_WEEKENDS));
     setSandboxTarget(previous => ({ year: weekend.year, round: weekend.round, driver: '', revision: (previous?.revision ?? 0) + 1 }));
   }
 

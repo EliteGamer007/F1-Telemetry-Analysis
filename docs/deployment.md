@@ -1,6 +1,6 @@
 # Free pilot operations
 
-Render runs Python 3.12 with `requirements-serve.txt` and `uvicorn race_strategy.service:app --host 0.0.0.0 --port $PORT --workers 1 --limit-concurrency 25` on the Free plan. Set `CORS_ORIGINS` to the exact Vercel production URL. The service uses a bounded in-memory queue and cache for archive timing, with one download in progress and one queued. A restart clears both. Per-peer API reads are limited to 120 per minute and global reads to 1,200 per minute. Render can take more than a minute to wake from idle.
+Render runs Python 3.12 with `requirements-serve.txt` and `uvicorn race_strategy.service:app --host 0.0.0.0 --port $PORT --workers 1 --limit-concurrency 25` on the Free plan. Set `CORS_ORIGINS` to the exact Vercel production URL. The service keeps up to five recent archive weekends in memory, with one download in progress and one queued. Visitors can request evicted weekends again. A restart clears the cache and queue. Each browser tab keeps up to five requested archive weekends alongside the bundled examples. Per-peer API reads are limited to 120 per minute and global reads to 1,200 per minute. Render can take more than a minute to wake from idle.
 
 On Vercel Hobby, set the project root to `frontend`, `NEXT_PUBLIC_API_BASE_URL` to the Render HTTPS URL and `NEXT_PUBLIC_PREPARED_ONLY=true` to serve prepared replays. Saved weekend timing and strategy reports work during backend outages. Strategy comparisons run in the browser. Hobby is for personal noncommercial use.
 

@@ -66,7 +66,7 @@ def create_app(root=None,read_limit=None,openf1=None):
 
     @app.get("/health")
     async def health():
-        return dict(status="ok",mode="prepared-only",custom_compute=False,version="3.0.0",timing_archive="OpenF1")
+        return dict(status="ok",mode="prepared-only",custom_compute=False,version="3.0.0",timing_archive="OpenF1",archive_cache_capacity=TimingJobs.CACHE_SIZE)
 
     @app.get("/api/strategy/weekends")
     async def weekends():
