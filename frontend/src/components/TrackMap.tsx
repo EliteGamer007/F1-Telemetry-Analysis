@@ -10,6 +10,7 @@ interface TrackMapProps {
   onTimeUpdate?: (time: number) => void;
   focusedDriver?: string | null;
   seekTo?: number | null;
+  initialTime?: number;
 }
 
 // Track status styling
@@ -23,12 +24,12 @@ const STATUS_STYLE: Record<string, { color: string; label: string; bg: string }>
   VSCEnding:   { color: '#c4b5fd', label: 'VSC ENDING', bg: 'bg-purple-400/20 border-purple-400/40 text-purple-200' },
 };
 
-export default function TrackMap({ trackData, sessionData, onTimeUpdate, focusedDriver, seekTo }: TrackMapProps) {
+export default function TrackMap({ trackData, sessionData, onTimeUpdate, focusedDriver, seekTo, initialTime = 0 }: TrackMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const animRef = useRef<number>(0);
   const playingRef = useRef(false);
-  const timeRef = useRef(0);
+  const timeRef = useRef(initialTime);
   const lastTimestampRef = useRef<number | null>(null);
   const speedRef = useRef(1);
   const zoomRef = useRef(1);
@@ -40,7 +41,7 @@ export default function TrackMap({ trackData, sessionData, onTimeUpdate, focused
 
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
-  const [currentTime, setCurrentTime] = useState(0);
+  const [currentTime, setCurrentTime] = useState(initialTime);
   const [zoom, setZoom] = useState(1);
   const { isRace, leaderboard, maxDuration, lapHistory, totalLaps } = sessionData;
   const { track, corners, bounds } = trackData;
@@ -499,7 +500,7 @@ export default function TrackMap({ trackData, sessionData, onTimeUpdate, focused
       {/* Canvas area */}
       <div
         ref={containerRef}
-        className="relative flex-1 min-h-[480px] rounded-xl overflow-hidden border border-white/10 bg-black cursor-grab active:cursor-grabbing select-none"
+        className="relative h-[clamp(260px,46vh,530px)] min-h-[260px] rounded-md overflow-hidden border border-white/10 bg-black cursor-grab active:cursor-grabbing select-none"
         onWheel={handleWheel}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
@@ -576,7 +577,7 @@ export default function TrackMap({ trackData, sessionData, onTimeUpdate, focused
         </div>
 
         {/* Buttons */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button onClick={togglePlay}
             className={`px-5 py-1.5 rounded-lg font-bold text-sm transition-all ${playing ? 'bg-red-600 hover:bg-red-700' : 'bg-red-500 hover:bg-red-600'} text-white`}>
             {playing ? '⏸ Pause' : '▶ Play'}
@@ -592,7 +593,7 @@ export default function TrackMap({ trackData, sessionData, onTimeUpdate, focused
             </div>
           )}
 
-          <div className="ml-auto flex items-center gap-1">
+          <div className="ml-auto flex flex-wrap items-center gap-1">
             <span className="text-white/30 text-[10px] mr-1">SPEED</span>
             {[1, 2, 4, 8, 16].map(s => (
               <button key={s} onClick={() => handleSpeedChange(s)}

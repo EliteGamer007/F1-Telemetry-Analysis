@@ -147,26 +147,32 @@ export async function fetchTrack(year: number, gp: string, sessionCode: string):
   return res.json();
 }
 
+// The manifest already includes the circuit. One request starts the replay
+// without first waking the service for a schedule and a duplicate track.
+export async function fetchPreparedReplay(year: number, round: number) {
+  const response = await fetch(`${API_BASE}/api/replay/${year}/${round}/manifest`, { signal: AbortSignal.timeout(65000) });
+  if (!response.ok) throw new Error('Prepared replay is temporarily unavailable. Try again after the service wakes.');
+  const manifest: { track: TrackData; session: SessionData; chunks: { id: string }[] } = await response.json();
+  const data = manifest.session;
+  data.telemetry = {}; data.fastestLapTelemetry = {};
+  // Three bounded concurrent downloads avoid flooding the free service.
+  for (let start = 0; start < manifest.chunks.length; start += 3) {
+    const chunks = await Promise.all(manifest.chunks.slice(start, start + 3).map(async chunk => {
+      const result = await fetch(`${API_BASE}/api/replay/${year}/${round}/chunks/${chunk.id}`, { signal: AbortSignal.timeout(45000) });
+      if (!result.ok) throw new Error('A replay chunk could not be loaded. Please retry.');
+      return result.json() as Promise<Pick<SessionData, 'telemetry' | 'fastestLapTelemetry'>>;
+    }));
+    for (const chunk of chunks) { Object.assign(data.telemetry, chunk.telemetry); Object.assign(data.fastestLapTelemetry, chunk.fastestLapTelemetry); }
+  }
+  return { track: manifest.track, session: data };
+}
+
 export async function fetchSession(year: number, gp: string, sessionCode: string, qualSession?: string): Promise<SessionData> {
   if (PUBLIC_MODE) {
     const races = await fetchSchedule(year);
     const race = races.find(r => r.EventName === gp);
     if (!race?.RoundNumber || sessionCode !== 'R') throw new Error('This public pilot offers the prepared race replays in the catalog.');
-    const response = await fetch(`${API_BASE}/api/replay/${year}/${race.RoundNumber}/manifest`, { signal: AbortSignal.timeout(65000) });
-    if (!response.ok) throw new Error('Prepared replay is temporarily unavailable. Try again after the service wakes.');
-    const manifest: { session: SessionData; chunks: { id: string }[] } = await response.json();
-    const data = manifest.session;
-    data.telemetry = {}; data.fastestLapTelemetry = {};
-    // Three bounded concurrent downloads avoid flooding the free service.
-    for (let start = 0; start < manifest.chunks.length; start += 3) {
-      const chunks = await Promise.all(manifest.chunks.slice(start, start + 3).map(async chunk => {
-        const result = await fetch(`${API_BASE}/api/replay/${year}/${race.RoundNumber}/chunks/${chunk.id}`, { signal: AbortSignal.timeout(45000) });
-        if (!result.ok) throw new Error('A replay chunk could not be loaded. Please retry.');
-        return result.json() as Promise<Pick<SessionData, 'telemetry' | 'fastestLapTelemetry'>>;
-      }));
-      for (const chunk of chunks) { Object.assign(data.telemetry, chunk.telemetry); Object.assign(data.fastestLapTelemetry, chunk.fastestLapTelemetry); }
-    }
-    return data;
+    return (await fetchPreparedReplay(year, race.RoundNumber)).session;
   }
   let url = `${API_BASE}/api/session?year=${year}&gp=${encodeURIComponent(gp)}&session_code=${sessionCode}`;
   if (qualSession) url += `&qual_session=${qualSession}`;

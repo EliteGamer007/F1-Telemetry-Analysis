@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { PracticeDriverInfo, PracticeStint, SessionData } from '@/lib/api';
@@ -73,10 +74,10 @@ function CompactCard({ info, onClick }: { info: DynamicDriverInfo; onClick: () =
       style={{ borderTopColor: info.color, borderTopWidth: 3 }}
     >
       {/* Image + header */}
-      <div className="relative h-16 bg-gradient-to-br from-white/5 to-transparent overflow-hidden flex items-end px-3 pb-2">
+      <div className="relative h-16 bg-white/5 overflow-hidden flex items-end px-3 pb-2">
         <div
           className="absolute inset-0 opacity-20"
-          style={{ background: `linear-gradient(135deg, ${info.color}80 0%, transparent 70%)` }}
+          style={{ background: info.color }}
         />
         <span
           className="absolute left-1.5 top-0 text-[3.5rem] font-black leading-none select-none pointer-events-none"
@@ -85,11 +86,10 @@ function CompactCard({ info, onClick }: { info: DynamicDriverInfo; onClick: () =
           {info.number}
         </span>
         {info.headshotUrl && (
-          <img 
-            src={info.headshotUrl}
+          <Image unoptimized width={120} height={120} src={info.headshotUrl}
             alt={info.driver}
             className="absolute -right-2 top-0 w-24 h-[120%] object-cover object-top opacity-80"
-            style={{ maskImage: 'linear-gradient(to top, rgba(0,0,0,1) 15%, rgba(0,0,0,0) 100%)', WebkitMaskImage: 'linear-gradient(to right, rgba(0,0,0,0) 0%, rgba(0,0,0,1) 30%, rgba(0,0,0,1) 100%)' }}
+
           />
         )}
         <div className="relative z-10 drop-shadow-md">
@@ -150,13 +150,13 @@ function DetailModal({ info, onClose }: { info: DynamicDriverInfo; onClose: () =
         style={{ borderTopColor: info.color, borderTopWidth: 4 }}
       >
         <div className="relative px-6 pt-5 pb-4 overflow-hidden"
-          style={{ background: `linear-gradient(135deg, ${info.color}18 0%, transparent 60%)` }}>
+          style={{ background: `${info.color}12` }}>
           <span className="absolute right-4 top-2 text-7xl font-black opacity-10 select-none pointer-events-none leading-none"
             style={{ color: info.color }}>{info.number}</span>
           <div className="flex items-start gap-4">
             <div className="w-16 h-20 rounded-xl border border-white/10 bg-white/5 flex items-end justify-center overflow-hidden shrink-0 relative">
               {info.headshotUrl ? (
-                <img src={info.headshotUrl} alt={info.driver} className="w-full h-full object-cover object-top scale-110 translate-y-2" />
+                <Image unoptimized width={120} height={120} src={info.headshotUrl} alt={info.driver} className="w-full h-full object-cover object-top scale-110 translate-y-2" />
               ) : (
                 <span className="text-white/20 text-xs font-bold mb-4">IMG</span>
               )}

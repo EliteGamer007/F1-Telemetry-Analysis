@@ -241,3 +241,12 @@ export function formatLapTime(seconds: number | null | undefined) {
   const milliseconds = Math.round(seconds * 1000 + 1e-8);
   return `${Math.floor(milliseconds / 60000)}:${(milliseconds % 60000 / 1000).toFixed(3).padStart(6, '0')}`;
 }
+
+export function selectFocus(pair: { primary: string; comparison: string } | undefined, primary: string) {
+  const comparison = pair?.comparison === primary ? pair.primary : pair?.comparison;
+  return { primary, comparison: comparison ?? '' };
+}
+
+export function findReplay<T extends { year: number; round: number }>(list: readonly T[], key: string) {
+  return list.find(item => `${item.year}-${item.round}` === key);
+}

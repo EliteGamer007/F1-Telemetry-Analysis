@@ -15,12 +15,13 @@ import {
   type StrategyDriver,
   type Weekend,
 } from '@/lib/strategy';
-import { comparePlans, pitLapBounds, type ManualPlan, type StrategyInputs } from '@/lib/strategySandbox';
+import PreRaceStrategy from './PreRaceStrategy';
+import { comparePlans, planAssumptions, pitLapBounds, type ManualPlan, type StrategyInputs } from '@/lib/strategySandbox';
 import type { TimingSnapshot } from '@/lib/weekendTiming';
 import StrategyDeltaChart, { signedSeconds } from './StrategyDeltaChart';
 import StintTimeline from './StintTimeline';
 
-const PANEL = 'rounded-xl border border-white/10 bg-white/[0.025] p-4 sm:p-5';
+const PANEL = 'rounded-lg border border-white/10 bg-white/[0.025] p-4 sm:p-5';
 const FIELD = 'w-full min-w-0 rounded-md border border-white/15 bg-[#171720] px-2.5 py-2 text-sm text-white focus-visible:ring-2 focus-visible:ring-rose-400';
 const BUTTON = 'rounded-md border border-white/15 bg-white/5 px-3 py-2 text-xs font-medium text-zinc-200 hover:bg-white/10';
 
@@ -214,21 +215,22 @@ function CompareWorkspace({ report, driver, snapshot, circuit, archived }: {
 }) {
   const [plans, setPlans] = useState(() => initialPlans(driver, report.policy.laps));
   const [degradation, setDegradation] = useState(1);
-  const pitLoss = circuit?.seconds ?? report.policy.pit_loss;
+  const [usePractice, setUsePractice] = useState(archived);
+  const { pitLoss, practice } = planAssumptions(report.policy.pit_loss, circuit?.seconds, usePractice);
   const suggestions = useMemo(() => suggestedPlans(driver, report.policy.laps), [driver, report.policy.laps]);
   const base = report.model?.drivers[driver.code];
   const evidence = useMemo(() => practiceDegradation(snapshot, driver.code, archived ? undefined : base?.compounds), [snapshot, driver.code, base, archived]);
   const fitted = useMemo(() => {
-    if (!base || archived) return report;
+    if (!base || archived || !practice) return report;
     const compounds = { ...base.compounds };
     for (const compound of DRY_COMPOUNDS) {
       compounds[compound] = { ...base.compounds[compound], slope: evidence[compound].slope, slope_sigma: evidence[compound].slopeSigma };
     }
     return { ...report, model: { drivers: { ...report.model?.drivers, [driver.code]: { ...base, compounds } } } };
-  }, [base, archived, report, evidence, driver.code]);
+  }, [base, archived, report, evidence, driver.code, practice]);
   const { comparison, errorA, errorB, unavailable } = useMemo(() => comparePlans(fitted, driver.code, plans.a, plans.b, { degradation, pitLoss }), [fitted, driver.code, plans, degradation, pitLoss]);
   const margin = comparison ? Number(Math.abs(comparison.deltaSeconds).toFixed(2)) : 0;
-  const summary = comparison && (margin === 0 ? 'Equal modeled time' : `Plan B takes ${margin.toFixed(2)} s ${comparison.deltaSeconds < 0 ? 'less' : 'more'}`);
+  const summary = comparison && (margin === 0 ? 'Equal modeled time' : `Plan ${comparison.deltaSeconds < 0 ? 'B' : 'A'} is ${margin.toFixed(2)} s quicker`);
   const rangeCrossesZero = comparison && comparison.p10Delta < 0 && comparison.p90Delta > 0;
 
   if (unavailable) return <p className={`${PANEL} text-sm text-zinc-300`}>{unavailable}</p>;
@@ -236,16 +238,26 @@ function CompareWorkspace({ report, driver, snapshot, circuit, archived }: {
   return (
     <div className="space-y-4">
       {comparison ? (
-        <section className="flex flex-wrap items-baseline justify-between gap-2 rounded-xl border border-rose-300/20 bg-rose-400/[0.05] px-4 py-3" aria-label="Modeled finish comparison">
-          <p aria-live="polite" className="text-lg font-semibold text-rose-100">{summary}</p>
+        <section className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg border border-white/10 border-l-[3px] border-l-red-500 bg-[#14161a] px-4 py-3" aria-label="Modeled finish comparison">
+          <p aria-live="polite" className="text-xl font-semibold text-white">{summary}</p>
           <p className="font-mono text-xs text-zinc-300">Model range (middle 80%) · {signedSeconds(comparison.p10Delta)} to {signedSeconds(comparison.p90Delta)}</p>
-          {rangeCrossesZero && <p className="w-full text-xs text-zinc-400">The modeled range includes outcomes where either plan takes less time.</p>}
+          {rangeCrossesZero && <p className="w-full text-xs text-zinc-400">Either plan can be quicker within the model range.</p>}
         </section>
       ) : <p role="status" className={`${PANEL} text-sm text-zinc-300`}>Check the highlighted plan to see the comparison.</p>}
 
-      <section className={PANEL} aria-label="Assumptions for both plans">
+      <details className={PANEL}>
+        <summary className="cursor-pointer text-sm font-semibold">
+          Assumptions <span className="ml-2 text-xs font-normal text-zinc-400">{practice ? 'Practice estimates' : 'Saved model'} · {pitLoss.toFixed(2)} s per stop · {Math.round(degradation * 100)}% degradation</span>
+        </summary>
+        <section className="mt-4" aria-label="Assumptions for both plans">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold">Shared assumptions</h2>
+          {!archived && <label className="flex flex-wrap items-center gap-2 text-xs text-zinc-300">
+            Estimate source
+            <select className={BUTTON + ' bg-zinc-900'} value={practice ? 'practice' : 'saved'} onChange={e => setUsePractice(e.target.value === 'practice')}>
+              <option value="saved">Saved report model</option>
+              <option value="practice" disabled={!snapshot}>Practice trends &amp; circuit estimate</option>
+            </select>
+          </label>}
           <span className="text-xs text-zinc-400">{report.policy.laps} laps · dry track · free air</span>
         </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
@@ -256,26 +268,28 @@ function CompareWorkspace({ report, driver, snapshot, circuit, archived }: {
           <div className="text-xs text-zinc-400">
             <p>Green-flag pit loss</p>
             <p className="mt-1 font-mono text-lg text-zinc-100">{pitLoss.toFixed(2)} s<span className="ml-1 font-sans text-[11px] text-zinc-400">/ stop</span></p>
-            {circuit ? <a className="text-rose-300 underline underline-offset-2" href={circuit.sourceUrl}>{circuit.basis}</a> : <p>Saved race assumption</p>}
+            {practice && circuit ? <a className="text-rose-300 underline underline-offset-2" href={circuit.sourceUrl}>{circuit.basis}</a> : <p>Saved race assumption</p>}
           </div>
         </div>
         <div className="mt-4 grid gap-2 sm:grid-cols-3" aria-label="Tyre degradation evidence by compound">
           {DRY_COMPOUNDS.map(compound => {
-            const { samples, sessions, slope } = evidence[compound];
+            const { samples, sessions } = evidence[compound];
+            const slope = fitted.model?.drivers[driver.code]?.compounds[compound].slope ?? 0;
             return <div key={compound} className="rounded-md border border-white/10 bg-black/15 px-3 py-2 text-xs">
               <p className="flex items-baseline justify-between gap-2"><span className="capitalize text-zinc-300">{compound.toLowerCase()}</span><span className="font-mono text-zinc-100">+{(slope * degradation).toFixed(3)} s/lap</span></p>
               <p className="mt-1 text-zinc-400">{samples} representative {samples === 1 ? 'lap' : 'laps'}{sessions.length ? ` · ${sessions.join(' + ')}` : ''}</p>
-              {samples < MIN_DEGRADATION_LAPS && <p className="mt-1 text-amber-200">{samples ? 'Low sample · blended estimate' : 'No usable stint · baseline estimate'}</p>}
+              {practice && samples < MIN_DEGRADATION_LAPS && <p className="mt-1 text-amber-200">{samples ? 'Low sample · blended estimate' : 'No usable stint · baseline estimate'}</p>}
             </div>;
           })}
         </div>
         <details className="mt-3 text-xs leading-relaxed text-zinc-400">
           <summary className="w-fit cursor-pointer text-zinc-300">Assumptions and available tyres</summary>
           <p className="mt-2">{report.policy.inventory_source}. Each stint uses a fresh set. The dry-race policy requires at least two compounds and {report.policy.min_stint ?? 5} laps per stint.</p>
-          <p className="mt-1">At 100%, degradation uses the median within-stint pace trend across available practice sessions. With fewer than {MIN_DEGRADATION_LAPS} representative laps on a compound, the model blends the trend with its baseline. Fuel, traffic and track conditions can influence the trend.</p>
+          <p className="mt-1">The saved model uses the report’s wear rates and pit loss. In practice mode, degradation at 100% uses the median within-stint pace trend across available practice sessions. With fewer than {MIN_DEGRADATION_LAPS} representative laps on a compound, the model blends the trend with its baseline. Fuel, traffic and track conditions can influence the trend.</p>
           {archived && <p className="mt-1">Archive scenarios use assumed compound pace gaps, fresh-set inventory and a dry, uninterrupted race.</p>}
         </details>
-      </section>
+        </section>
+      </details>
 
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className={BUTTON} onClick={() => setPlans(previous => ({ ...previous, b: previous.a }))}>Copy A to B</button>
@@ -283,6 +297,7 @@ function CompareWorkspace({ report, driver, snapshot, circuit, archived }: {
         <button type="button" className={`${BUTTON} sm:ml-auto`} onClick={() => {
           setPlans(initialPlans(driver, report.policy.laps));
           setDegradation(1);
+          setUsePractice(archived);
         }}>Reset comparison</button>
       </div>
 
@@ -300,25 +315,34 @@ function CompareWorkspace({ report, driver, snapshot, circuit, archived }: {
   );
 }
 
-export default function StrategySandbox({ active, target, loadedWeekends, onTargetChange, onOpenWeekend }: {
+export default function StrategySandbox({ active, target, loadedWeekends, onTargetChange, onOpenWeekend, showReport, onView }: {
   active: boolean;
-  target?: SandboxTarget;
+  target: SandboxTarget;
+  showReport: boolean;
+  onView: (report: boolean) => void;
   loadedWeekends: LoadedWeekend[];
   onTargetChange: (target: SandboxTarget) => void;
   onOpenWeekend: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [weekends, setWeekends] = useState<Weekend[]>([]);
-  const [selection, setSelection] = useState(target ? weekendKey(target) : '');
-  const [driverCode, setDriverCode] = useState(target?.driver ?? '');
+  const selection = weekendKey(target);
+  const driverCode = target.driver;
+  const setDriverCode = (driver: string) => onTargetChange({ ...target, driver });
   const [loaded, setLoaded] = useState<{ key: string; report: PreRaceReport; snapshot: TimingSnapshot | null } | null>(null);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
+  const [catalogRetry, setCatalogRetry] = useState(0);
+  const [refresh, setRefresh] = useState<{key: string} | null>(null);
+  const [refreshNote, setRefreshNote] = useState('');
   const archive = loadedWeekends.find(({ weekend }) => weekendKey(weekend) === selection);
-  const savedWeekend = archive ? undefined : weekends.find(weekend => weekendKey(weekend) === selection) ?? weekends[0];
+  const savedWeekend = archive ? undefined : weekends.find(weekend => weekendKey(weekend) === selection);
   const selected = archive?.weekend ?? savedWeekend;
   const saved = archive ? undefined : selected && loaded?.key === weekendKey(selected) ? loaded : undefined;
-  const archiveReport = useMemo(() => archive ? archiveStrategy(archive.weekend, archive.snapshot) : null, [archive]);
+  const archiveReport = useMemo(() => {
+    const source = loadedWeekends.find(({ weekend }) => weekendKey(weekend) === selection);
+    return source ? archiveStrategy(source.weekend, source.snapshot) : null;
+  }, [loadedWeekends, selection]);
   const report = archive ? archiveReport : saved?.report;
   const snapshot = archive?.snapshot ?? saved?.snapshot ?? null;
   const circuit = selected ? getCircuitPitLoss(selected.year, selected.round, selected.event) : undefined;
@@ -335,19 +359,28 @@ export default function StrategySandbox({ active, target, loadedWeekends, onTarg
       if (!catalog.weekends.length) setError('No strategy snapshots are available.');
     }).catch(() => { if (active) setError('Could not load the weekend catalog.'); });
     return () => { active = false; };
-  }, [retry]);
+  }, [catalogRetry]);
 
+  const visible = active;
   useEffect(() => {
-    if (!savedWeekend) return;
+    if (!savedWeekend || !visible) return;
     const weekend = savedWeekend;
     let active = true;
-    Promise.all([readSnapshot(weekend), readPracticeTiming(weekend)]).then(([report, snapshot]) => {
+    if (refresh?.key !== selection && loaded?.key === selection) return;
+    const request = refresh?.key === selection
+      ? loadPreRaceReport(weekend.year, weekend.round)
+      : readSnapshot(weekend).then(data => ({ data, saved: true }));
+    Promise.all([request, readPracticeTiming(weekend)]).then(([result, snapshot]) => {
+      const report = result.data;
       if (!active) return;
-      setLoaded({ key: weekendKey(weekend), report, snapshot });
+      if (weekendKey(report) !== selection) throw new Error('Inconsistent report');
+      setLoaded({ key: selection, report, snapshot });
+      setRefreshNote(refresh?.key === selection ? (result.saved ? 'Using the saved copy.' : 'Report refreshed.') : '');
       setError('');
-    }).catch(() => { if (active) setError('Could not load this weekend’s strategy snapshot.'); });
+    }).catch(() => { if (active) setError('Could not load this weekend’s strategy snapshot.'); })
+      .finally(() => { if (active && refresh) setRefresh(null); });
     return () => { active = false; };
-  }, [savedWeekend, retry]);
+  }, [savedWeekend, retry, selection, refresh, loaded?.key, visible]);
 
   const drivers: PlanDriver[] = archive
     ? Object.keys(archiveReport?.drivers ?? {}).map(code => ({ code, name: archive.snapshot.drivers[code]?.name ?? code, scenarios: {} }))
@@ -356,15 +389,15 @@ export default function StrategySandbox({ active, target, loadedWeekends, onTarg
   const selectedDriver = driver?.code;
 
   useEffect(() => {
-    if (selected && report && selectedDriver) onTargetChange({ year: selected.year, round: selected.round, driver: selectedDriver });
-  }, [selected, report, selectedDriver, onTargetChange]);
+    if (active && !driverCode && selected && report && selectedDriver) onTargetChange({ year: selected.year, round: selected.round, driver: selectedDriver });
+  }, [active, driverCode, selected, report, selectedDriver, onTargetChange]);
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold tracking-tight sm:text-3xl">Strategy</h1>
-          <p className="mt-1 text-sm text-zinc-400">Compare two tyre plans for the same driver and race.</p>
+          <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold tracking-tight sm:text-3xl">Tyre strategy</h1>
+          <p className="mt-1 text-sm text-zinc-400">Compare pit stops over a full race in dry, clear conditions.</p>
         </div>
         <span className="rounded-md border border-amber-300/20 bg-amber-300/[0.06] px-2.5 py-1.5 text-xs text-amber-200">{archive ? 'Archive scenario' : 'Experimental model'}</span>
       </div>
@@ -372,7 +405,12 @@ export default function StrategySandbox({ active, target, loadedWeekends, onTarg
       <div className={`${PANEL} grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end`}>
         <label className="text-xs text-zinc-400">
           Weekend
-          <select className={`${FIELD} mt-1`} value={selected ? weekendKey(selected) : ''} onChange={event => { setSelection(event.currentTarget.value); setError(''); }} disabled={!weekends.length && !loadedWeekends.length}>
+          <select className={`${FIELD} mt-1`} value={selected ? weekendKey(selected) : ''} onChange={event => { const next = [...weekends, ...loadedWeekends.map(x => x.weekend)].find(item => weekendKey(item) === event.currentTarget.value);
+            if (next) onTargetChange({ year: next.year, round: next.round, driver: '' });
+            setError('');
+            setRetry(0);
+            setRefresh(null);
+            onView(false); }} disabled={!weekends.length && !loadedWeekends.length}>
             {!weekends.length && !loadedWeekends.length && <option value="">Loading weekends…</option>}
             {weekends.map(weekend => <option key={weekendKey(weekend)} value={weekendKey(weekend)}>{weekend.year} · {weekend.event}</option>)}
             {loadedWeekends.map(({ weekend }) => <option key={weekendKey(weekend)} value={weekendKey(weekend)}>{weekend.year} · {weekend.event} · Archive</option>)}
@@ -385,15 +423,30 @@ export default function StrategySandbox({ active, target, loadedWeekends, onTarg
             {drivers.map(item => <option key={item.code} value={item.code}>{item.code} · {item.name}</option>)}
           </select>
         </label>
-        <button className={BUTTON} type="button" onClick={onOpenWeekend}>Load weekends in Race Weekend</button>
+        <button className={BUTTON} type="button" onClick={onOpenWeekend}>Weekend timing</button>
       </div>
 
+      {saved && <div className="flex flex-wrap items-center gap-2">
+        <div className="inline-flex gap-1 rounded-md border border-white/10 bg-white/[.03] p-1" role="group" aria-label="Strategy view">
+          {['Compare plans', 'Model report'].map((label, index) =>
+            <button key={label} className="rounded px-3 py-1.5 text-sm font-medium text-zinc-400 hover:text-white aria-pressed:bg-white/10 aria-pressed:text-white" aria-pressed={showReport === !!index} onClick={() => onView(!!index)}>{label}</button>
+          )}
+        </div>
+        <span className="ml-auto text-xs text-zinc-400">{saved.report.support === 'scenario-only' ? 'Scenario only' : 'Limited evidence'} · {saved.report.policy.laps} laps</span>
+      </div>}
+      {driver && driverCode && driver.code !== driverCode && <p role="status" className="text-sm text-amber-200">{driverCode} has no strategy data. Showing {driver.code}.</p>}
+      {saved && showReport && driver && <PreRaceStrategy key={selection} report={saved.report} driverCode={driver.code} setDriverCode={setDriverCode} />}
+      <div hidden={!!saved && showReport}>
       {report && driver && selected ? <CompareWorkspace key={`${weekendKey(selected)}:${driver.code}`} report={report} driver={driver} snapshot={snapshot} circuit={circuit} archived={!!archive} /> : archive ? (
         <p className={`${PANEL} text-sm text-zinc-400`}>{circuit ? 'This weekend needs usable dry practice laps to compare strategy plans.' : 'Circuit pit loss and race distance are unavailable for this weekend.'}</p>
-      ) : error ? <div role="alert" className={`${PANEL} flex flex-wrap items-center justify-between gap-3 text-sm text-rose-200`}>{error}<button type="button" className={BUTTON} onClick={() => { setError(''); setRetry(attempt => attempt + 1); }}>Retry</button></div> : <p className={`${PANEL} text-sm text-zinc-400`} role="status">Loading strategy snapshot…</p>}
+      ) : error ? <div role="alert" className={`${PANEL} flex flex-wrap items-center justify-between gap-3 text-sm text-rose-200`}>{error}<button type="button" className={BUTTON} onClick={() => { setError(''); if (!weekends.length) setCatalogRetry(value => value + 1); else setRetry(attempt => attempt + 1); }}>Retry</button></div> : <p className={`${PANEL} text-sm text-zinc-400`} role="status">Loading strategy snapshot…</p>}
 
+      </div>
+      {error && saved && <p role="alert">{error}</p>}
       {saved && <details className={`${PANEL} text-xs leading-relaxed text-zinc-400`}>
         <summary className="w-fit cursor-pointer font-medium text-zinc-200">Model and data coverage</summary>
+        <button type="button" className={BUTTON + ' mt-3'} disabled={!!refresh} onClick={() => { setRefreshNote(''); setRefresh({ key: selection }); }}>{refresh ? 'Refreshing…' : 'Refresh prepared data'}</button>
+        <span className="ml-3" role="status">{refreshNote}</span>
         <p className="mt-3">{saved.report.coverage.sessions.map(session => session.code).join(' + ')} · {saved.report.manifest.era} car era · Inputs through {new Date(saved.report.manifest.cutoff).toLocaleString('en-GB', { timeZone: 'UTC' })} UTC</p>
         <p className="mt-2">The range covers the middle 80% of paired scenarios under the same sampled conditions. The original pace model was evaluated on two held-out races.</p>
         <a className="mt-2 inline-block text-rose-300 underline" href="https://github.com/EliteGamer007/F1-Telemetry-Analysis/blob/main/docs/prerace-model-card.md">Read model evaluation</a>

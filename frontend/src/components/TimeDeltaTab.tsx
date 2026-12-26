@@ -1,10 +1,13 @@
 'use client';
 
+import { compareFastestLaps, deltaLeader } from '@/lib/replay-timing';
 import { SessionData } from '@/lib/api';
 import { useState, useMemo, useRef, useCallback } from 'react';
 
 interface TimeDeltaProps {
   sessionData: SessionData;
+  initialDrivers?: string[];
+  onDrivers?: (primary: string, comparison: string) => void;
 }
 
 // ── Shared crosshair hook ────────────────────────────────────────
@@ -62,7 +65,7 @@ function DeltaChart({ distance, delta, d1, d2, c1, c2, maxDist }: DeltaChartProp
   const toY = (v: number) => H / 2 - (v / absMax) * (H * 0.46);
   const toX = (d: number) => (d / maxDist) * W;
 
-  // Build separate fill paths: above zero (d1 faster), below zero (d2 faster)
+  // Build separate fill paths: positive means the reference took longer
   const linePath = distance.map((d, i) =>
     `${i === 0 ? 'M' : 'L'}${toX(d).toFixed(1)},${toY(delta[i]).toFixed(1)}`
   ).join(' ');
@@ -85,17 +88,6 @@ function DeltaChart({ distance, delta, d1, d2, c1, c2, maxDist }: DeltaChartProp
       <svg ref={svgRef} width="100%" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none"
         style={{ height: H, display: 'block', cursor: 'crosshair' }}
         onMouseMove={onMove} onMouseLeave={onLeave}>
-        <defs>
-          <linearGradient id="gAbove" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={c1} stopOpacity="0.35" />
-            <stop offset="100%" stopColor={c1} stopOpacity="0.03" />
-          </linearGradient>
-          <linearGradient id="gBelow" x1="0" y1="1" x2="0" y2="0">
-            <stop offset="0%" stopColor={c2} stopOpacity="0.35" />
-            <stop offset="100%" stopColor={c2} stopOpacity="0.03" />
-          </linearGradient>
-        </defs>
-
         {/* Grid */}
         {[-0.4, -0.2, 0, 0.2, 0.4].map(f => (
           <line key={f} x1={0} y1={H / 2 - f * H * 0.46 / absMax * absMax}
@@ -107,8 +99,8 @@ function DeltaChart({ distance, delta, d1, d2, c1, c2, maxDist }: DeltaChartProp
         ))}
 
         {/* Fills */}
-        <path d={fillPathAbove} fill="url(#gAbove)" />
-        <path d={fillPathBelow} fill="url(#gBelow)" />
+        <path d={fillPathAbove} fill={c2} fillOpacity={0.19} />
+        <path d={fillPathBelow} fill={c1} fillOpacity={0.19} />
 
         {/* Line */}
         <path d={linePath} fill="none" stroke={c1} strokeWidth="2"
@@ -122,7 +114,7 @@ function DeltaChart({ distance, delta, d1, d2, c1, c2, maxDist }: DeltaChartProp
               vectorEffect="non-scaling-stroke" />
             {tooltipDelta !== null && (
               <circle cx={crossX} cy={toY(tooltipDelta)} r="4"
-                fill={tooltipDelta >= 0 ? c1 : c2} stroke="#000" strokeWidth="1.5"
+                fill={tooltipDelta > 0 ? c2 : c1} stroke="#000" strokeWidth="1.5"
                 vectorEffect="non-scaling-stroke" />
             )}
           </>
@@ -146,10 +138,10 @@ function DeltaChart({ distance, delta, d1, d2, c1, c2, maxDist }: DeltaChartProp
             </p>
             <div className="flex items-center justify-between gap-3">
               <span className="text-[11px] font-bold text-white/70">
-                {tooltipDelta >= 0 ? d1 : d2} faster
+                {deltaLeader(tooltipDelta, d1, d2) ? `${deltaLeader(tooltipDelta, d1, d2)} ahead` : 'Level'}
               </span>
               <span className="font-mono text-[12px] font-black"
-                style={{ color: tooltipDelta >= 0 ? c1 : c2 }}>
+                style={{ color: tooltipDelta > 0 ? c2 : c1 }}>
                 {Math.abs(tooltipDelta).toFixed(3)}s
               </span>
             </div>
@@ -236,7 +228,7 @@ function SpeedChart({ distance, speed1, speed2, d1, d2, c1, c2, maxDist }: Speed
 }
 
 // ── Main component ───────────────────────────────────────────────
-export default function TimeDeltaTab({ sessionData }: TimeDeltaProps) {
+export default function TimeDeltaTab({ sessionData, initialDrivers, onDrivers }: TimeDeltaProps) {
   const drivers = sessionData.leaderboard.map(r => r.driver);
   const driverColors: Record<string, string> = {};
   const driverTimes: Record<string, string> = {};
@@ -245,41 +237,14 @@ export default function TimeDeltaTab({ sessionData }: TimeDeltaProps) {
     driverTimes[r.driver] = r.bestLapStr;
   }
 
-  const [d1, setD1] = useState(drivers[0] ?? '');
-  const [d2, setD2] = useState(drivers[1] ?? '');
-  const [error, setError] = useState('');
-
-  // ── Compute delta client-side from existing telemetry ──────────
-  const computed = useMemo(() => {
-    if (!d1 || !d2 || d1 === d2) return null;
-    const tel1 = sessionData.telemetry[d1];
-    const tel2 = sessionData.telemetry[d2];
-    if (!tel1 || !tel2) return null;
-
-    const d1arr = tel1.Distance ?? [];
-    const t1arr = tel1.Trel ?? [];
-    const d2arr = tel2.Distance ?? [];
-    const t2arr = tel2.Trel ?? [];
-    const s1arr = tel1.Speed ?? [];
-    const s2arr = tel2.Speed ?? [];
-
-    if (!d1arr.length || !d2arr.length) return null;
-
-    const maxDist = Math.min(Math.max(...d1arr), Math.max(...d2arr));
-    const N = 600;
-    const distance = Array.from({ length: N }, (_, i) => (i / (N - 1)) * maxDist);
-
-    const delta = distance.map(d => interpAt(d1arr, t1arr, d) - interpAt(d2arr, t2arr, d));
-    const speed1 = distance.map(d => interpAt(d1arr, s1arr, d));
-    const speed2 = distance.map(d => interpAt(d2arr, s2arr, d));
-
-    return { distance, delta, speed1, speed2, maxDist };
-  }, [d1, d2, sessionData.telemetry]);
-
-  const handleApply = () => {
-    if (d1 === d2) { setError('Select two different drivers.'); return; }
-    setError('');
-  };
+  const [d1, setD1] = useState(initialDrivers?.[0] ?? drivers[0] ?? '');
+  const [d2, setD2] = useState(initialDrivers?.[1] ?? drivers.find(code => code !== d1) ?? '');
+  const computed = useMemo(() => compareFastestLaps(sessionData, d1, d2), [d1, d2, sessionData]);
+  function choose(reference: string, other: string) {
+    setD1(reference);
+    setD2(other);
+    if (reference !== other) onDrivers?.(reference, other);
+  }
 
   const c1 = driverColors[d1] ?? '#FF8000';
   const c2 = driverColors[d2] ?? '#27F4D2';
@@ -289,46 +254,24 @@ export default function TimeDeltaTab({ sessionData }: TimeDeltaProps) {
       {/* ── Selector card ─────────────────────────────────────── */}
       <div className="bg-white/[0.03] rounded-2xl border border-white/10 p-5">
         <h3 className="text-white font-bold text-xs uppercase tracking-widest mb-4 flex items-center gap-2">
-          <span className="w-1 h-4 bg-red-500 rounded-full" />Time Delta Comparison
+          <span className="w-1 h-4 bg-red-500 rounded-full" />Fastest lap comparison
         </h3>
 
-        <div className="flex items-end gap-5 flex-wrap">
-          {/* Driver 1 */}
-          <div>
-            <p className="text-white/35 text-[10px] mb-2 uppercase tracking-wider">Reference Driver</p>
-            <div className="flex flex-wrap gap-1.5">
-              {drivers.map(d => (
-                <button key={d} onClick={() => { setD1(d); setError(''); }}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${d1 === d ? 'shadow-md ring-2 ring-white/20' : 'bg-white/8 text-white/50 hover:bg-white/15'}`}
-                  style={d1 === d ? { background: driverColors[d], color: '#fff' } : {}}>
-                  {d}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="text-white/20 text-2xl font-thin pb-1">vs</div>
-
-          {/* Driver 2 */}
-          <div>
-            <p className="text-white/35 text-[10px] mb-2 uppercase tracking-wider">Compare Driver</p>
-            <div className="flex flex-wrap gap-1.5">
-              {drivers.map(d => (
-                <button key={d} onClick={() => { setD2(d); setError(''); }}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${d2 === d ? 'shadow-md ring-2 ring-white/20' : 'bg-white/8 text-white/50 hover:bg-white/15'}`}
-                  style={d2 === d ? { background: driverColors[d], color: '#fff' } : {}}>
-                  {d}
-                </button>
-              ))}
-            </div>
-          </div>
+        <div className="flex flex-wrap items-center gap-4">
+          {[d1, d2].map((value, index) => <label key={index} className="grid gap-1 text-xs text-zinc-400">
+            {index === 0 ? 'Reference driver' : 'Compare with'}
+            <select className="rounded-md border border-white/15 bg-[#17191e] px-3 py-2 text-sm text-white" value={value}
+              onChange={e => index === 0 ? choose(e.target.value, d2) : choose(d1, e.target.value)}>
+              {drivers.map(code => <option key={code}>{code}</option>)}
+            </select>
+          </label>)}
+          <button className="mt-4 rounded-md border border-white/15 px-3 py-2 text-sm hover:bg-white/10" onClick={() => choose(d2, d1)}>Swap drivers</button>
         </div>
-
-        {error && <p className="mt-3 text-red-400 text-[12px]">{error}</p>}
+        <p className="mt-3 text-xs text-zinc-400">Traces align by lap progress and finish at the recorded best times. Intermediate gaps are estimates.</p>
 
         {/* Quick summary strip */}
         {d1 && d2 && d1 !== d2 && (
-          <div className="mt-4 flex items-center gap-6">
+          <div className="mt-4 flex flex-wrap items-center gap-4">
             {[{ d: d1, c: c1 }, { d: d2, c: c2 }].map(({ d, c }) => (
               <span key={d} className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-sm" style={{ background: c }} />
@@ -338,7 +281,8 @@ export default function TimeDeltaTab({ sessionData }: TimeDeltaProps) {
             ))}
             {computed && (() => {
               const finalDelta = computed.delta[computed.delta.length - 1];
-              const faster = finalDelta < 0 ? d2 : d1;
+              const faster = deltaLeader(finalDelta, d1, d2);
+              if (!faster) return <span className="text-sm">Equal times</span>;
               const margin = Math.abs(finalDelta);
               return (
                 <span className="ml-auto text-[11px] text-white/50">
@@ -356,13 +300,13 @@ export default function TimeDeltaTab({ sessionData }: TimeDeltaProps) {
         <>
           {/* Delta chart */}
           <div className="bg-white/[0.03] rounded-2xl border border-white/10 p-5 pl-9">
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <h4 className="text-white/80 font-semibold text-[13px]">
                 Time Delta
-                <span className="text-white/30 text-[11px] ml-2">(+ve = {d1} slower)</span>
+                <span className="text-white/30 text-[11px] ml-2">(positive = {d1} slower)</span>
               </h4>
               <div className="flex gap-4 text-[11px]">
-                {[{ d: d1, c: c1, label: 'faster above' }, { d: d2, c: c2, label: 'faster below' }].map(({ d, c, label }) => (
+                {[{ d: d2, c: c2, label: 'ahead above' }, { d: d1, c: c1, label: 'ahead below' }].map(({ d, c, label }) => (
                   <span key={d} className="flex items-center gap-1.5 text-white/50">
                     <span className="w-3 h-0.5 rounded" style={{ background: c }} />
                     <span className="font-bold text-white/80">{d}</span> {label}
@@ -401,7 +345,7 @@ export default function TimeDeltaTab({ sessionData }: TimeDeltaProps) {
         </>
       ) : (
         <div className="flex items-center justify-center py-16 text-white/25 text-sm">
-          {d1 === d2 && d1 ? 'Select two different drivers above' : 'Select two drivers to compare'}
+          {d1 === d2 && d1 ? 'Select two different drivers above' : 'Comparable fastest-lap telemetry is unavailable for this pair.'}
         </div>
       )}
     </div>

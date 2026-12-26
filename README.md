@@ -1,113 +1,51 @@
-F1-Telemetry-Analysis
-=====================
+# F1 Telemetry Analysis
 
-The new Strategy Lab compares full-distance tyre plans using practice/qualifying evidence and earlier same-era events. Includes nine prepared sensitivity scenarios, stint projections, actual tyre-set histories and explicit evidence coverage. See [model validation](docs/prerace-model-card.md) and [free deployment / update procedure](docs/deployment.md). These are experimental free-air comparisons, with no claim of validated predictive improvement. Finishing-position simulation and sequential replay learning remain future releases.
+Compare two drivers, try different tyre plans and replay a recorded Grand Prix. Start with Miami 2026 for a weekend with all three views.
 
-Public serving: `pip install -r requirements-serve.txt`, then `uvicorn race_strategy.service:app --port 8000`. Frontend: `cd frontend`, `npm ci`, `npm run dev`. Set NEXT_PUBLIC_API_BASE_URL and NEXT_PUBLIC_PREPARED_ONLY=true for the public prepared-data mode. Existing local raw analysis still uses `uvicorn api:app --port 8000`.
+| View | What to try | Source |
+| --- | --- | --- |
+| Race Weekend | Compare Verstappen and Hadjar at matching tyre ages. Open Filters to change the compound or inspect every recorded lap. | Saved practice and qualifying timing, plus optional OpenF1 weekends |
+| Strategy | Move a stop, compare the estimated finishing times, then open Model report to see the fitted assumptions and sensitivity grid. | Experimental, dry, free-air estimates |
+| Replay | Watch Miami, scrub the timeline and compare two drivers’ fastest laps. | Prepared historical telemetry |
 
-FastF1's archive now requires supported provider authentication for uncached timing inputs. The pilot uses existing cached observations. No subscription is purchased or required to view prepared reports.
+The driver pair travels with the weekend. A race recording is available only where the catalogue lists one. Other weekends retain their timing data when you switch away.
 
-A "Pit Wall" style F1 telemetry dashboard. A FastAPI backend pulls historical and live session data via FastF1 and serves it to a React frontend, which renders a dynamic track map, synchronized telemetry traces, and sector/lap analysis.
+## Run the prepared application
 
-Features
- - Dynamic track map — 2D circuit layout with corner labels, generated per-session from real telemetry and cached to disk so it's only computed once per circuit.
- - Live driver positioning — driver X/Y coordinates plotted on the track map, synced to a shared session clock.
- - Telemetry traces — Speed, RPM, Gear, Throttle, Brake, and DRS, synchronized across drivers.
- - Historical replay — load and step through any race, qualifying, or practice session FastF1 has data for.
- - Driver comparison / time delta — overlay two drivers' fastest laps and see the time delta build up over distance.
- - Qualifying traffic detection — flags moments where a driver on a flying lap gets caught behind a car running a prep/out lap, based on proximity and lap classification.
- - Track status overlay — yellow flag, Safety Car, VSC, and red flag periods mapped onto the session timeline.
- - Practice/qualifying stint breakdown — tyre compound, stint length, and lap classification (push/prep/in/out) per driver.
+Use Python 3.12 and Node 22.17 or later. Install the lightweight server and start it from the repository root.
 
-
-
-Comprehensive F1 telemetry dashboard and analysis tools. This repository contains:
-
-- A FastAPI backend that uses `fastf1`, `pandas`, and `numpy` to fetch and serve telemetry, track and session data.
-- A Next.js frontend (in the `frontend/` folder) which renders the track map, timing tower and lap analysis UI.
-- Utilities to pregenerate track layouts and run a live poller for ongoing sessions.
-
-This README documents the tech stack, installation steps, and how to run the demo locally.
-
-**Tech Stack:**
-- **Python 3.10+**: backend and utilities
-- **fastf1**: fetches F1 timing and telemetry data
-- **FastAPI**: backend HTTP API
-- **uvicorn**: ASGI server for FastAPI
-- **pandas / numpy**: data manipulation
-- **Next.js (React)**: frontend UI (`frontend/`)
-
-**Files of interest:**
-- `api.py`: main backend API serving `/api/schedule`, `/api/track`, `/api/session`, `/api/time-delta`.
-- `live_race.py`: alternative FastAPI service that polls live sessions and exposes live endpoints.
-- `pregenerate.py`: utility to pregenerate and cache track layout CSVs into `data/`.
-- `frontend/`: Next.js app. API base is `frontend/src/lib/api.ts`.
-
-## Prerequisites
-
-- Python 3.10 or newer
-- Node.js 18+ and npm/yarn/pnpm for the frontend
-
-## Install (Backend)
-
-From repository root:
-
-```bash
-python -m venv .venv
-# Windows (PowerShell)
-.\.venv\Scripts\Activate.ps1
-# macOS / Linux
-# source .venv/bin/activate
-
-pip install -r requirements.txt
+```sh
+python -m pip install -r requirements-serve.txt
+python -m uvicorn race_strategy.service:app --host 127.0.0.1 --port 8000
 ```
 
-Notes:
-- The `requirements.txt` includes `fastf1`, `fastapi`, `uvicorn[standard]`, `pandas`, `numpy`, `requests`, and `websockets`.
-- The app writes cache to `./cache` (generated by `fastf1`) and `./data` for pregenerated CSVs.
+In `frontend/.env.local` set the following values.
 
-## Run the Backend (development)
-
-Start the main API (used by the frontend):
-
-```bash
-uvicorn api:app --reload --port 8000
+```dotenv
+NEXT_PUBLIC_PREPARED_ONLY=true
+NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000
 ```
 
-Start the live poller API (optional, runs its own FastAPI app and background poller):
+In another terminal run `cd frontend`, `npm ci`, then `npm run dev`. Open [localhost:3000](http://localhost:3000). Set `CORS_ORIGINS` on the API if using another origin. Restart Next after changing public environment variables.
 
-```bash
-uvicorn live_race:app --reload --port 8001
-```
+## Reading the numbers
 
-Pregenerate track data (optional but recommended for faster demo runs):
+- Practice comparisons match eligible observations at common tyre ages. Fuel, traffic and deletion status can affect the result.
+- The editor starts from the same saved pit loss and wear rates as the base report. The optional practice estimate substitutes practice trends and the circuit pit-loss estimate. Archive weekends use illustrative assumptions. Editing a plan leaves the saved report unchanged.
+- Time delta is reference time minus comparison time. Positive means the reference trails. Traces align by fractional lap distance, scaled to the recorded lap times. Intermediate gaps are approximate.
+- On two held-out races the fitted model had 2.436 s lap MAE versus 1.115 s for a historical baseline. Use the model to explore sensitivity. It does not establish predictive improvement or estimate race position. See the [model card](docs/prerace-model-card.md).
 
-```bash
-python pregenerate.py
-```
+## Raw FastF1 development
 
-## Frontend (Next.js)
+For uncached sessions, install `requirements.txt`, set `NEXT_PUBLIC_PREPARED_ONLY=false` and use `python -m uvicorn api:app --port 8000` in place of the prepared service. The replay selector exposes raw practice, qualifying, sprint and race sessions. Provider access and writable cache directories may be required. `pregenerate.py` prepares tracks. `live_race.py` is a separate optional development service.
 
-```bash
-cd frontend
-npm install
-npm run dev
-```
+## Checks and architecture
 
-The frontend runs on `http://localhost:3000` by default and the client is configured to talk to `http://localhost:8000` (see `frontend/src/lib/api.ts` if you need to change the API base URL).
+From the root, install `requirements-dev.txt` and run `python -m pytest tests -q`. In `frontend` run `npm test`, `npm run lint` and `npm run build`.
 
-## Demo flow (quick)
-1. Ensure `uvicorn api:app` is running on port `8000`.
-2. (Optional) Run `python pregenerate.py` to create cached `data/*_track_layout.csv` and `*_corners.csv` files.
-3. Run `cd frontend && npm run dev` and open `http://localhost:3000`.
+- [Prepared artifacts and deployment](docs/deployment.md)
+- [Standalone Silverstone simulation](https://github.com/EliteGamer007/F1-Strategy-MAS) uses independent agents and its own dataset.
+- [Proposed integration](docs/mas-integration.md) describes how simulated decisions could join the interface. The current telemetry calculations run independently of the agents.
 
-## Troubleshooting
-- If the frontend cannot fetch schedule/track/session data, confirm the backend is reachable at `http://localhost:8000` and that CORS allows `http://localhost:3000` (configured in `api.py`).
-- If `fastf1` fails to fetch session data, check network access to the underlying timing endpoints and ensure `fastf1` cache folders (`./cache`, `./cache_live`) are writable.
-
-## Tests and utilities
-- `test_integration.py` contains simple requests-based checks for the API.
-- `pregenerate.py` prefetches tracks to `data/` for offline/demo use.
-
----
+Independent educational project. No affiliation with Formula 1 or the teams.
 

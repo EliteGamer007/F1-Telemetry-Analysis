@@ -233,3 +233,7 @@ export function comparePlans(
   trace[trace.length - 1].deltaSeconds = deltaSeconds;
   return { ...result, comparison: { secondsA: a.seconds, secondsB: b.seconds, deltaSeconds, p10Delta, p90Delta, trace } };
 }
+
+export function planAssumptions(saved: number, circuit: number | undefined, practice: boolean) {
+  return { pitLoss: practice ? circuit ?? saved : saved, practice };
+}

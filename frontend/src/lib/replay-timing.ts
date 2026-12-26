@@ -105,3 +105,50 @@ export function getRaceTimingAt(session: SessionData, time: number) {
   );
   return { rows, isClassified };
 }
+
+// Positive means the reference took longer. Match lap progress, since each car
+// travels a slightly different distance and samples may miss the timing line.
+export function deltaLeader(seconds: number, reference: string, other: string) {
+  return Math.abs(seconds) < 0.0005 ? null : seconds > 0 ? other : reference;
+}
+
+function timedLap(data: SessionData, code: string) {
+  const trace = data.fastestLapTelemetry?.[code];
+  const official = data.leaderboard.find(row => row.driver === code)?.lapTime;
+  if (!trace || !official || !Number.isFinite(official) || official <= 0) return null;
+  const { Distance: d, Speed: speed, Trel: time } = trace;
+  const last = d.length - 1;
+  if (last < 1 || time.length !== d.length || speed?.length !== d.length) return null;
+  const length = d[last] - d[0], duration = time[last] - time[0];
+  if (length <= 0 || Math.abs(duration - official) > 2 || duration <= 0) return null;
+  for (let i = 0; i <= last; i++) {
+    if (![d[i], time[i], speed[i]].every(Number.isFinite)) return null;
+    if (i && (d[i] <= d[i-1] || time[i] < time[i-1])) return null;
+  }
+  let i = 1;
+  const sample = (progress: number) => {
+    const at = d[0] + progress * length;
+    while (i < last && d[i] < at) i++;
+    const w = (at - d[i - 1]) / (d[i] - d[i - 1]);
+    const lerp = (values: number[]) => values[i - 1] + w * (values[i] - values[i - 1]);
+    return { time: (lerp(time) - time[0]) * official / duration, speed: lerp(speed) };
+  };
+  return { length, sample };
+}
+
+export function compareFastestLaps(data: SessionData, reference: string, other: string) {
+  if (reference === other) return null;
+  const a = timedLap(data, reference), b = timedLap(data, other);
+  if (!a || !b) return null;
+  const maxDist = Math.min(a.length, b.length);
+  if (Math.abs(a.length - b.length) > maxDist * 0.05) return null;
+  const distance: number[] = [], delta: number[] = [], speed1: number[] = [], speed2: number[] = [];
+  for (let i = 0; i <= 600; i++) {
+    const p = i / 600, x = a.sample(p), y = b.sample(p);
+    distance.push(p * maxDist);
+    delta.push(x.time - y.time);
+    speed1.push(x.speed);
+    speed2.push(y.speed);
+  }
+  return { distance, delta, speed1, speed2, maxDist };
+}
