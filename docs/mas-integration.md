@@ -1,59 +1,37 @@
-# Bringing Silverstone decisions into F1 Telemetry Analysis
+# Pit wall in the telemetry app
 
-**Proposal for a later release.** The local telemetry and MAS applications remain separate. No additional service, cloud database or public agent command route is part of the current changes.
+## Try a decision
 
-## A visitor’s first minute
+Start at Miami 2026 with Verstappen and Hadjar. Open **Strategy → Pit wall**, choose **Changing shower** and leave seed 42 selected. The coloured lines follow one car over 20 laps. Compare the first stop and finishing position with a dry race on the same grid. Open **Watch simulation** to inspect a team call, step to the next revision or restart from the grid. Click a driver in the tower to follow their calls. The age of the current tyre is measured in laps. The amber dashed line marks the simulated pit lane.
 
-1. In Miami, compare two recorded runs and open the tyre editor. The selected weekend and driver pair stay together.
-2. A future **Simulation** entry offers a clearly marked Silverstone example. State the circuit, 20-lap distance, seed and preset before switching. Preserve the Miami selection on return.
-3. Start at the first interesting decision, with the full race available from lap one. Select Russell on lap 5 in the seed 1 incident example. Show the previous plan, the rival’s action, the change and the eventual result. Offer a separate view of search nodes, alternatives and pruning.
-4. Group radio traffic by driver and lap. Let the user jump between decisions, mute routine messages and rewind to a prior lap. Seeking must hide future information, including a verdict that arrives later.
+A recorded weekend, an editable estimate and a simulated race answer different questions. **Compare plans** keeps your edits while you look at Pit wall. **Replay** always uses recorded telemetry. The Pit wall uses its own clock and grid. You can link to it with `/#pit-wall`. No simulator needs to be running.
 
-Use the existing dark dashboard, tower, tyre colours, playback controls and keyboard-operable details. Always display **Recorded**, **Modelled** or **Simulated** next to the result. Keep measured timings separate from constructed incidents and hypothetical gains.
+## Simulation contract
 
-## Stages and acceptance criteria
+The [Python lab](https://github.com/EliteGamer007/F1-Strategy-MAS/tree/experiment/multi-circuit-race-calibration) runs four teams, eight drivers, five conditions and three random seeds for each of 24 circuit profiles. Seeds vary stochastic events. The starting tyres, drivers and grid are fixed for matched trials. The 2024 calendar provides a consistent set of layouts and reference pit losses across these experiments. Layout and calibration years can differ. Keep the independent validation races fixed when extending the timing archive.
 
-| Stage | Implementation | Release check |
-| --- | --- | --- |
-| 1. Offline export | Keep the Python engine in the MAS repository. Add an offline exporter for seeded runs using Race and the message board. Convert commands to scheduled simulation ticks. | Two exports with identical inputs have the same ordered decisions, lap crossings and classification. Omit wall-clock timings from the equality check. |
-| 2. Read-only playback | Publish versioned static files with the telemetry frontend. Translate frames into common map and timing components through a presentation adapter. | Play, pause, seek and reset work without a running Python process. A corrupted or absent chunk offers retry. Timing and Strategy still work. |
-| 3. Decision inspection | Record the beliefs, alternatives, costs, selected action and eventual outcome for each strategic change. Distinguish predicted gains from observed positions. | A reviewer can explain a defensive stop and an attacking stop without a terminal. A decision with no observed outcome says so. |
-| 4. Scenario coverage | Publish a few curated runs. Compare the same seed with one intervention changed. | Each run documents what was measured, fitted, assumed or scripted. Every advertised scenario has a reproducible fixture. |
-| 5. Optional custom runs | Profile CPU, memory and response time locally first. Consider a bounded job on existing infrastructure only if it fits the measured spare capacity. | Keep the default static. If compute is unsuitable, offer local generation and file import. No extra paid service. |
+- The browser reads `frontend/public/pit-wall/v1/index.json` only when opening Pit wall. It contains driver and circuit metadata, results, pit-entry laps, fitted tyres and aggregate validation checks.
+- Playback requests only `runs/{circuit}-{seed}-{case}.json.gz`. Each file stores 0.2 s ticks, a distance-sampled racing line, pit lane, starting plans, frames, events and results. Frames are at most ten ticks apart. Positions are interpolated. Radio and plan changes appear at their original ticks. Rewinding hides subsequent events.
+- The timing tower uses distance until cars finish, then the simulator’s classification. Stint lengths on the overview use pit entry as the boundary. Estimates at a decision can differ from the eventual outcome.
+- This publication is about 14.6 MB on disk. The summary is 114 KB, a recording is 34–49 KB, and opening real races reads a separate 96 KB file. These are file sizes before any HTTP compression. There is no per-visitor simulation, polling, database, live data subscription or additional Render service. Requests still count towards static hosting limits.
 
-## Data contract
+To regenerate, run the following from the lab checkout. Use a temporary directory for review before replacing the published set.
 
-Store a small manifest per run with a schema version, engine revision, circuit layout ID, model revision, seed, scenario, tick duration, lap count, tyre rules, event script, driver IDs, data provenance and ordered chunk references. Use integer ticks for the clock and explicit units for metres and seconds.
+```sh
+python -m tools.export_playback ../F1-Telemetry-Analysis/frontend/public/pit-wall/v1 --workers 3
+```
 
-- **Frame** carries the tick, flag, weather, car positions, driver state, compound, age, last completed lap, pit status and current plan. Use reduced display samples with exact event ticks retained.
-- **Event** carries a stable ID, tick, lap, category, sender, recipient and driver. Record weather changes and interventions alongside the radio.
-- **Decision** carries a stable ID, triggering event, before and after plans, projected costs, rival and algorithm evidence. Link the subsequent outcome by ID. Missing evidence stays absent.
-- **Checkpoint** provides enough visible state to resume at each chunk boundary. Render state as of the clock. Never reconstruct a driver’s private information from final results.
+The exporter checks the result of each run against the independent trial file. Run `npm test` from the telemetry frontend to check all 360 recordings, filenames, finishes and tyre stops. `npm run lint` and `npm run build` check the client. A missing or mismatched file leaves a retry and a path back to the rest of the app.
 
-Keep simulation-only fields out of recorded session files. Recorded races use FastF1 coordinates and measured times. The simulator uses its own track geometry and seeded clock. A shared visual adapter must handle both coordinate systems, tyre vocabulary, absent sectors, lapped cars and retirements.
+## Recorded timing
 
-## Scenario and failure matrix
+**Real races** compares 23 sessions with usable timing in 2026 and 24 in 2025 by circuit ID and driver code. Bahrain and Jeddah have no qualifying 2026 lap sample in this snapshot. Madrid and Sepang have recorded timing only. The app flags missing sessions and partial timing. Drivers can retire early. A count through the final observed lap does not establish race completion. Stint starts may reflect interruptions or tyre changes outside a normal pit stop. Best and median lap durations include pit and caution laps. Different regulations and race conditions limit comparisons across seasons. These summaries do not provide full telemetry traces.
 
-| Area | Cases to exercise | Invariant |
-| --- | --- | --- |
-| Dry baseline | Standard race, high wear, low wear, one or two stops | Valid compounds, nonnegative age, legal stints and a completed classification |
-| Rival decisions | Undercut, overcut, defensive cover, same-lap rival stop, tied costs | Explain the information available at the decision tick and handle ties deterministically |
-| Team coordination | Double stacking, partner already in pit lane, competing instructions | One pit box per team and a visible explanation for waiting |
-| Weather | Rain onset, light and heavy rain, drying, repeated changes, rain during a stop | Respect wet-tyre rules and never select a future weather reading |
-| Race control | Local yellow, safety car, manual retirement, simultaneous retirements, last-lap incident | No illegal passing under caution. Finish cleanly with zero active cars |
-| Future rule extensions | Virtual safety car, red flag, restart, shortened race, sprint formats | Add distinct rule policies and fixtures before offering these in the UI |
-| Evidence | Missing stints, insufficient history, different eras, unsupported circuit | Fall back to clearly labelled assumptions or disable the unsupported comparison |
-| Playback | Rewind during a stop, stale chunk, missing frame, slow connection, background tab | Keep one clock, cancel obsolete loads, avoid duplicates and protect the recorded view |
-| Optional interactive service | Duplicate command, rapid reset, multiple tabs, competing visitors, disconnect, resource saturation | Isolate sessions, sequence commands, bound queues, expire abandoned jobs, keep static examples available |
+From the telemetry repository root, choose a cache outside the checkout.
 
-## Modelling and evaluation
+```sh
+python tools/publish_seasons.py --cache ../openf1-cache --download
+python tools/publish_seasons.py --cache ../openf1-cache
+```
 
-Start with Silverstone. The current pace spread, initial tyre sets, scripted incidents and rain parameters are tuned for a short demonstration. Document them per preset. Before accepting another circuit, fit its layout, pit path, pit loss, overtaking zones, race distance and tyre model independently. Require held-out evaluation before making accuracy claims.
-
-Check A* costs against uniform-cost search on small fixtures. Check minimax decisions against exhaustive two-ply search. Verify probability normalisation after sparse laps and a tyre change. Compare strategies under the same seeds and interventions. Report medians, ranges and unfinished runs. Do not train on simulated outcomes as if they were race observations.
-
-## Hosting and rollback
-
-Generate the example data offline. Load one run and the first chunk on demand. Compress, cache immutable files and prefetch at most one next chunk during playback. Avoid periodic requests and service keep-alives. Measure payload size, first usable frame, peak browser memory, dropped frames and requests per viewer before publishing. Preserve the current public API’s read budget.
-
-For interactive experiments, keep the existing shared command server local. Any future hosted version needs isolated session ownership, input limits, origin checks, timeouts, backpressure and cancellation. Start with a single bounded worker and reject excess work gracefully. Ship behind a feature flag and retain the previous compatible manifest for rollback.
+The first command downloads missing historical sessions at a controlled rate. The second rebuilds from the cache alone. Only the per-driver summaries are published. [OpenF1](https://openf1.org/docs/) supplied the session, driver, lap and stint data. The filtered and aggregated OpenF1 data is shared under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The simulator adapts racing lines from [MultiViewer](https://api.multiviewer.app/api/v1/circuits/39/2024) and [FastF1](https://docs.fastf1.dev/). See [the lab’s data and validation notes](https://github.com/EliteGamer007/F1-Strategy-MAS/blob/experiment/multi-circuit-race-calibration/docs/CIRCUITS.md) for assumptions, calibration, held-out timing and experimental limitations.

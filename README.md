@@ -1,11 +1,12 @@
 # F1 Telemetry Analysis
 
-Compare two drivers, try different tyre plans and replay a recorded Grand Prix. Start with Miami 2026 for a weekend with all three views.
+Compare two drivers, try different tyre plans, inspect a simulated strategy call and replay a recorded Grand Prix. Start with Miami 2026 for a weekend with all three views.
 
 | View | What to try | Source |
 | --- | --- | --- |
 | Race Weekend | Compare Verstappen and Hadjar at matching tyre ages. Open Filters to change the compound or inspect every recorded lap. | Saved practice and qualifying timing, plus optional OpenF1 weekends |
-| Strategy | Move a stop, compare the estimated finishing times, then open Model report to see the fitted assumptions and sensitivity grid. | Experimental, dry, free-air estimates |
+| Strategy → Compare plans | Move a stop, compare the estimated finishing times, then open Model report to see the fitted assumptions and sensitivity grid. | Experimental, dry, free-air estimates |
+| Strategy → Pit wall | Choose a shower or a virtual safety car. Watch a team revise its plan, then check the recorded 2026 and 2025 stints. | 360 offline multi-agent simulations and separate OpenF1 timing summaries |
 | Replay | Watch Miami, scrub the timeline and compare two drivers’ fastest laps. | Prepared historical telemetry |
 
 The driver pair travels with the weekend. A race recording is available only where the catalogue lists one. Other weekends retain their timing data when you switch away.
@@ -44,8 +45,8 @@ For uncached sessions, install `requirements.txt`, set `NEXT_PUBLIC_PREPARED_ONL
 From the root, install `requirements-dev.txt` and run `python -m pytest tests -q`. In `frontend` run `npm test`, `npm run lint` and `npm run build`.
 
 - [Prepared artifacts and deployment](docs/deployment.md)
-- [Standalone Silverstone simulation](https://github.com/EliteGamer007/F1-Strategy-MAS) uses independent agents and its own dataset.
-- [Proposed integration](docs/mas-integration.md) describes how simulated decisions could join the interface. The current telemetry calculations run independently of the agents.
+- [Pit wall integration](docs/mas-integration.md) explains the static recordings, data sources and limitations. Use `/#pit-wall` to open it directly.
+- [Simulator source](https://github.com/EliteGamer007/F1-Strategy-MAS/tree/experiment/multi-circuit-race-calibration) runs the agents and exports the recordings. The timing and tyre editor work independently.
 
 Independent educational project. No affiliation with Formula 1 or the teams.
 
