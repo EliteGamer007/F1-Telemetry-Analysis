@@ -397,7 +397,7 @@ export default function StrategySandbox({ active, target, loadedWeekends, onTarg
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold tracking-tight sm:text-3xl">Tyre strategy</h1>
-          <p className="mt-1 text-sm text-zinc-400">Compare pit stops over a full race in dry, clear conditions.</p>
+          <p className="mt-1 text-sm text-zinc-400">Compare pit stops over a full dry race. Your edits stay here while you explore the pit wall.</p>
         </div>
         <span className="rounded-md border border-amber-300/20 bg-amber-300/[0.06] px-2.5 py-1.5 text-xs text-amber-200">{archive ? 'Archive scenario' : 'Experimental model'}</span>
       </div>
@@ -427,11 +427,9 @@ export default function StrategySandbox({ active, target, loadedWeekends, onTarg
       </div>
 
       {saved && <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex gap-1 rounded-md border border-white/10 bg-white/[.03] p-1" role="group" aria-label="Strategy view">
-          {['Compare plans', 'Model report'].map((label, index) =>
-            <button key={label} className="rounded px-3 py-1.5 text-sm font-medium text-zinc-400 hover:text-white aria-pressed:bg-white/10 aria-pressed:text-white" aria-pressed={showReport === !!index} onClick={() => onView(!!index)}>{label}</button>
-          )}
-        </div>
+        <button className={BUTTON} type="button" aria-expanded={showReport} onClick={() => onView(!showReport)}>
+          {showReport ? '← Return to edited plans' : 'Model report'}
+        </button>
         <span className="ml-auto text-xs text-zinc-400">{saved.report.support === 'scenario-only' ? 'Scenario only' : 'Limited evidence'} · {saved.report.policy.laps} laps</span>
       </div>}
       {driver && driverCode && driver.code !== driverCode && <p role="status" className="text-sm text-amber-200">{driverCode} has no strategy data. Showing {driver.code}.</p>}

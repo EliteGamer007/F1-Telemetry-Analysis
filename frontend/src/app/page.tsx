@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import { motion, AnimatePresence } from 'framer-motion';
 import { fetchPreparedReplay, fetchSchedule, fetchTrack, fetchSession, ScheduleRace, TrackData, SessionData, PUBLIC_MODE } from '@/lib/api';
 import catalog from '../../public/samples/catalog.json';
@@ -17,10 +18,14 @@ import TimeDeltaTab from '@/components/TimeDeltaTab';
 import PracticeDriverCards from '@/components/PracticeDriverCards';
 import QualifyingDriverCards from '@/components/QualifyingDriverCards';
 
+const PitWall = dynamic(() => import('@/components/PitWall'), {
+  loading: () => <p role="status" className="py-8 text-sm text-zinc-400">Opening the pit wall…</p>,
+});
+
 const YEARS = [2026, 2025, 2024];
 
 type Tab = 'animation' | 'lapanalysis' | 'timedelta';
-type Workspace = 'weekend' | 'what-if' | 'replay' | 'report';
+type Workspace = 'weekend' | 'what-if' | 'replay' | 'report' | 'pit-wall';
 
 const MAX_ARCHIVE_WEEKENDS = 5;
 const WORKSPACES = [
@@ -116,7 +121,23 @@ export default function Home() {
     if (driver) setPairs(previous => ({ ...previous, [key]: selectFocus(previous[key], driver) }));
   }, []);
 
+  // A direct portfolio link goes straight to the pit wall. The weekend stays mounted.
+  useEffect(() => {
+    const sync = () => {
+      if (window.location.hash === '#pit-wall') setWorkspace('pit-wall');
+      else setWorkspace(old => old === 'pit-wall' ? 'weekend' : old);
+    };
+    const frame = requestAnimationFrame(sync);
+    window.addEventListener('hashchange', sync);
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('hashchange', sync); };
+  }, []);
+
   function openWorkspace(next: Workspace) {
+    if (next === 'pit-wall' || window.location.hash === '#pit-wall') {
+      const url = new URL(window.location.href);
+      url.hash = next === 'pit-wall' ? 'pit-wall' : '';
+      window.history.replaceState(window.history.state, '', url);
+    }
     if (next === 'what-if' || next === 'report') setSandboxOpened(true);
     if (next === 'replay' && PUBLIC_MODE) {
       openReplay(eventKey);
@@ -264,7 +285,7 @@ export default function Home() {
           </div>
           <nav aria-label="Workspace" className="flex gap-1 text-xs sm:ml-auto sm:text-sm">
             {WORKSPACES.map(item => {
-              const active = workspace === item.id || (workspace === 'report' && item.id === 'what-if');
+              const active = workspace === item.id || ((workspace === 'report' || workspace === 'pit-wall') && item.id === 'what-if');
               return <button key={item.id} type="button" onClick={() => openWorkspace(item.id)} aria-pressed={active} className={`border-b-2 px-2.5 py-2 font-semibold sm:px-3 ${active ? 'border-red-500 text-white' : 'border-transparent text-white/60 hover:text-white'}`}>{item.label}</button>;
             })}
           </nav>
@@ -279,9 +300,23 @@ export default function Home() {
           <RaceWeekend eventKey={eventKey} selection={pair} onEvent={setEventKey} onDrivers={choosePair}
             prepared={PUBLIC_MODE} onReplay={() => openWorkspace('replay')}
             onWhatIf={(year, round, driver) => { rememberTarget({ year, round, driver }); openWorkspace('what-if'); }}
+            onPitWall={() => openWorkspace('pit-wall')}
             onReport={(year, round, driver) => { rememberTarget({ year, round, driver }); openWorkspace('report'); }}
             loadedWeekends={loadedWeekends} onWeekendLoaded={rememberWeekend} />
         </div>
+        {(workspace === 'pit-wall' || workspace === 'what-if' || workspace === 'report') &&
+          <div className={'flex flex-wrap items-center justify-between gap-3'+(workspace==='pit-wall'?' mx-auto w-full max-w-6xl':'')}>
+            <div role="group" aria-label="Strategy view" className="inline-flex gap-1 rounded-md border border-white/10 bg-white/[.03] p-1">
+              {(['what-if','pit-wall'] as const).map(view =>
+                <button key={view} type="button" aria-pressed={view === 'pit-wall' ? workspace === view : workspace !== 'pit-wall'}
+                  onClick={() => openWorkspace(view)} className="rounded px-3 py-2 text-sm font-medium text-zinc-400 hover:text-white aria-pressed:bg-white/10 aria-pressed:text-white">
+                  {view === 'what-if' ? 'Compare plans' : 'Pit wall'}
+                </button>)}
+            </div>
+            {workspace === 'pit-wall' && <button type="button" onClick={() => openWorkspace('weekend')}
+              className="py-2 text-sm text-zinc-300 hover:text-white">← {weekend.location} {weekend.year} timing</button>}
+          </div>}
+        {workspace === 'pit-wall' && <PitWall location={weekend.location} primary={pair?.primary} comparison={pair?.comparison} />}
         {sandboxOpened && <div hidden={workspace !== 'what-if' && workspace !== 'report'}>
           <StrategySandbox active={workspace === 'what-if' || workspace === 'report'}
             showReport={workspace === 'report'} onView={report => openWorkspace(report ? 'report' : 'what-if')}

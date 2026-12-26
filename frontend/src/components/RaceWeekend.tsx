@@ -22,6 +22,7 @@ interface RaceWeekendProps {
   onReplay: () => void;
   prepared: boolean;
   onWhatIf: (year: number, round: number, driver: string) => void;
+  onPitWall: () => void;
   onReport: (year: number, round: number, driver: string) => void;
   loadedWeekends: LoadedWeekend[];
   onWeekendLoaded: (weekend: TimingWeekend, snapshot: TimingSnapshot) => void;
@@ -518,10 +519,10 @@ function driverColor(driver?: TimingDriver) {
   return color && /^#[0-9a-f]{6}$/i.test(color) ? color : '#d8d8e4';
 }
 
-function SessionTiming({ data, code, chosen, onSelection, onWhatIf, onReport, archive }: {
+function SessionTiming({ data, code, chosen, onSelection, onWhatIf, onPitWall, archive }: {
   data: TimingSnapshot; code: string; chosen: DriverSelection | undefined;
   onSelection: (selection: DriverSelection) => void;
-  onWhatIf: ((driver: string) => void) | null; onReport: ((driver: string) => void) | null;
+  onWhatIf: ((driver: string) => void) | null; onPitWall: () => void;
   archive: boolean;
 }) {
   const qualifying = code === 'Q';
@@ -688,9 +689,9 @@ function SessionTiming({ data, code, chosen, onSelection, onWhatIf, onReport, ar
               : onWhatIf ? 'Compare pit stops and tyre choices using practice and qualifying data.' : 'No saved strategy snapshot for this weekend.'}
           </p>
         </div>
-        {onReport && <button type="button" onClick={() => onReport(primary)} className="min-h-9 rounded-lg border border-white/15 px-3 text-sm font-medium text-white/80 hover:bg-white/8">
-          Model report
-        </button>}
+        <button type="button" onClick={onPitWall} className="min-h-9 rounded-lg border border-white/15 px-3 text-sm font-medium text-white/80 hover:bg-white/8">
+          Explore pit wall
+        </button>
         {onWhatIf && primary && <button type="button" onClick={() => onWhatIf(primary)}
           className="inline-flex min-h-9 items-center gap-2 rounded-lg bg-[#ba2128] px-3 text-sm font-semibold text-white hover:bg-[#d02b34]">
           Compare strategies <ArrowRight size={15} />
@@ -700,7 +701,7 @@ function SessionTiming({ data, code, chosen, onSelection, onWhatIf, onReport, ar
   );
 }
 
-export default function RaceWeekend({ eventKey, selection, onEvent, onDrivers, onReplay, prepared, onWhatIf, onReport, loadedWeekends, onWeekendLoaded }: RaceWeekendProps) {
+export default function RaceWeekend({ eventKey, selection, onEvent, onDrivers, onReplay, prepared, onWhatIf, onReport, onPitWall, loadedWeekends, onWeekendLoaded }: RaceWeekendProps) {
   const weekends = [...WEEKENDS, ...loadedWeekends.map(entry => entry.weekend)];
   const weekend = weekends.find(entry => weekendKey(entry) === eventKey) ?? WEEKENDS[0];
   const archive = loadedWeekends.find(entry => entry.weekend.file === weekend.file);
@@ -790,7 +791,7 @@ export default function RaceWeekend({ eventKey, selection, onEvent, onDrivers, o
         <SessionTiming key={`${weekend.file}-${sessionEntry.code}`} data={snapshot} code={sessionEntry.code} chosen={selection}
           onSelection={onDrivers}
           onWhatIf={hasWhatIf ? driver => onWhatIf(weekend.year, weekend.round, driver) : null}
-          onReport={archive ? null : driver => onReport(weekend.year, weekend.round, driver)} archive={Boolean(archive)} />
+          onPitWall={onPitWall} archive={Boolean(archive)} />
       ) : (
         <div className={`${PANEL} flex min-h-56 items-center justify-center gap-3 p-4 text-sm text-white/70`} role="status">
           {failed[weekend.file] ? <>
