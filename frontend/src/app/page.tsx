@@ -83,6 +83,7 @@ function StatusBar({ message }: { message: string }) {
 
 export default function Home() {
   const [workspace, setWorkspace] = useState<Workspace>('weekend');
+  const [pitQuery,setPitQuery] = useState('');
   const [sandboxOpened, setSandboxOpened] = useState(false);
   const [eventKey, setEventKey] = useState('2026-4');
   const [pairs, setPairs] = useState(DEFAULT_DRIVERS);
@@ -124,7 +125,10 @@ export default function Home() {
   // A direct portfolio link goes straight to the pit wall. The weekend stays mounted.
   useEffect(() => {
     const sync = () => {
-      if (window.location.hash === '#pit-wall') setWorkspace('pit-wall');
+      if (/^#pit-wall(?:\?|$)/.test(window.location.hash)) {
+        setPitQuery(window.location.hash.slice('#pit-wall?'.length, 1024));
+        setWorkspace('pit-wall');
+      }
       else setWorkspace(old => old === 'pit-wall' ? 'weekend' : old);
     };
     const frame = requestAnimationFrame(sync);
@@ -133,7 +137,8 @@ export default function Home() {
   }, []);
 
   function openWorkspace(next: Workspace) {
-    if (next === 'pit-wall' || window.location.hash === '#pit-wall') {
+    if (next === 'pit-wall' || /^#pit-wall(?:\?|$)/.test(window.location.hash)) {
+      setPitQuery('');
       const url = new URL(window.location.href);
       url.hash = next === 'pit-wall' ? 'pit-wall' : '';
       window.history.replaceState(window.history.state, '', url);
@@ -184,7 +189,7 @@ export default function Home() {
       setTrackData(result.track);
       setSessionData(result.session);
     } catch {
-      if (id === loadId.current) setError('Could not load this replay. The data service may still be starting.');
+      if (id === loadId.current) setError('Could not load the replay. Check your connection and select Replay to retry.');
     } finally {
       if (id === loadId.current) { setLoading(false); setStatus(''); }
     }
@@ -278,7 +283,7 @@ export default function Home() {
     <div className="min-h-screen bg-[#0b0c10] text-white">
       {/* Header */}
       <header className="border-b border-white/10 bg-[#101115] sticky top-0 z-40">
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center gap-3">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center gap-x-3 gap-y-1">
           <div className="flex items-center gap-3">
             <div className="w-7 h-7 bg-red-500 rounded-md flex items-center justify-center text-sm font-black">F1</div>
             <span className="font-bold text-base tracking-tight">Telemetry Analysis</span>
@@ -316,7 +321,7 @@ export default function Home() {
             {workspace === 'pit-wall' && <button type="button" onClick={() => openWorkspace('weekend')}
               className="py-2 text-sm text-zinc-300 hover:text-white">← {weekend.location} {weekend.year} timing</button>}
           </div>}
-        {workspace === 'pit-wall' && <PitWall location={weekend.location} primary={pair?.primary} comparison={pair?.comparison} />}
+        {workspace === 'pit-wall' && <PitWall key={pitQuery} query={pitQuery} location={weekend.location} primary={pair?.primary} comparison={pair?.comparison} />}
         {sandboxOpened && <div hidden={workspace !== 'what-if' && workspace !== 'report'}>
           <StrategySandbox active={workspace === 'what-if' || workspace === 'report'}
             showReport={workspace === 'report'} onView={report => openWorkspace(report ? 'report' : 'what-if')}

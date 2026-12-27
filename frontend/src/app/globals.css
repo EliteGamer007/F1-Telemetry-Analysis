@@ -66,3 +66,19 @@ input:focus-visible, button:focus-visible, select:focus-visible, summary:focus-v
   outline: 2px solid #f87171;
   outline-offset: 3px;
 }
+
+/* Keep the timing display still. Only newly opened strategy views enter. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes show-strategy {
+    from { opacity: .65; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  [aria-label="Pit wall"], [aria-label="Try a pit call"], [aria-label="Simulation player"] {
+    animation: show-strategy 160ms ease-out;
+  }
+  button { transition: background-color 130ms ease, border-color 130ms ease, color 130ms ease; }
+}
+@media (pointer: coarse) {
+  input[type="range"] { border-block: 9px solid transparent; height: 22px; background-clip: content-box; }
+  input[type="range"]::-webkit-slider-thumb { width: 18px; height: 18px; }
+}

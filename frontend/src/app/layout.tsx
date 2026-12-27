@@ -2,9 +2,12 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "F1 Telemetry Analysis",
-  description: "Explore pre-race tyre strategies, practice evidence, historical F1 replays and telemetry comparisons.",
-  icons: { icon: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏎️</text></svg>" }
+  metadataBase: new URL('https://f1-telemetry-sooty.vercel.app'),
+  title: 'F1 Telemetry Analysis | Race replay and pit strategy',
+  description: 'Replay the 2026 Miami Grand Prix, compare driver traces and test your pit calls against four simulated teams across 24 circuits.',
+  openGraph: { type: 'website', siteName: 'F1 Telemetry Analysis' },
+  twitter: { card: 'summary_large_image' },
+  icons: { icon: '/timing.svg' },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

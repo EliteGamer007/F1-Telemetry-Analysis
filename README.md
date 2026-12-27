@@ -1,6 +1,15 @@
 # F1 Telemetry Analysis
 
-Compare two drivers, try different tyre plans, inspect a simulated strategy call and replay a recorded Grand Prix. Start with Miami 2026 for a weekend with all three views.
+[Open the app](https://f1-telemetry-sooty.vercel.app/) · [Try the Pit Wall](https://f1-telemetry-sooty.vercel.app/#pit-wall) · [How it works](docs/mas-integration.md)
+
+Would you pit before the rain? Compare real laps, watch four simulated teams respond to a shower, then test your own decision. The app runs on Next.js, TypeScript and FastAPI. A [Python simulator](https://github.com/EliteGamer007/F1-Strategy-MAS) produces the race recordings.
+
+## A one-minute walkthrough
+
+1. Open **Pit wall** with Miami, Verstappen, Changing shower and seed 42. See how the first stop changes from lap 8 in the dry to lap 5 in the shower.
+2. Select **Watch simulation** to inspect the lap 4 radio call. Jump to the next call or rewind to the grid.
+3. Return to the comparison and choose **Try your own call**. Test lap 3, then add a safety car from lap 4. See whether the gain survives. **Copy setup link** shares the experiment.
+4. Open **Replay** for the recorded 2026 Miami Grand Prix. Compare the fastest laps under **Time delta**.
 
 | View | What to try | Source |
 | --- | --- | --- |
@@ -9,11 +18,13 @@ Compare two drivers, try different tyre plans, inspect a simulated strategy call
 | Strategy → Pit wall | Choose a shower or a virtual safety car. Watch a team revise its plan, then check the recorded 2026 and 2025 stints. | 360 offline multi-agent simulations and separate OpenF1 timing summaries |
 | Replay | Watch Miami, scrub the timeline and compare two drivers’ fastest laps. | Prepared historical telemetry |
 
-The driver pair travels with the weekend. A race recording is available only where the catalogue lists one. Other weekends retain their timing data when you switch away.
+The driver pair travels with the weekend. The recorded Miami replay loads from static files. A missing file falls back to the API. The custom pit editor simulates 20 laps in the browser and estimates how each car’s time would change relative to the published run. A race recording is available only where the catalogue lists one. Other weekends retain their timing data when you switch away.
 
 ## Run the prepared application
 
-Use Python 3.12 and Node 22.17 or later. Install the lightweight server and start it from the repository root.
+Use Node 22.17 or later. For the included examples, create `frontend/.env.local` with `NEXT_PUBLIC_PREPARED_ONLY=true`, then run `npm ci` and `npm run dev` inside `frontend`. No account or API key is required.
+
+For the optional OpenF1 weekend archive and API fallback, use Python 3.12. Start the server from the repository root.
 
 ```sh
 python -m pip install -r requirements-serve.txt
@@ -46,7 +57,7 @@ From the root, install `requirements-dev.txt` and run `python -m pytest tests -q
 
 - [Prepared artifacts and deployment](docs/deployment.md)
 - [Pit wall integration](docs/mas-integration.md) explains the static recordings, data sources and limitations. Use `/#pit-wall` to open it directly.
-- [Simulator source](https://github.com/EliteGamer007/F1-Strategy-MAS/tree/experiment/multi-circuit-race-calibration) runs the agents and exports the recordings. The timing and tyre editor work independently.
+- [Simulator source](https://github.com/EliteGamer007/F1-Strategy-MAS/tree/main) runs the agents and exports the recordings. The timing and tyre editor work independently.
 
 Independent educational project. No affiliation with Formula 1 or the teams.
 

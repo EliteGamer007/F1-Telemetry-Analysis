@@ -6,9 +6,24 @@ Start at Miami 2026 with Verstappen and Hadjar. Open **Strategy → Pit wall**, 
 
 A recorded weekend, an editable estimate and a simulated race answer different questions. **Compare plans** keeps your edits while you look at Pit wall. **Replay** always uses recorded telemetry. The Pit wall uses its own clock and grid. You can link to it with `/#pit-wall`. No simulator needs to be running.
 
+## Try your own call
+
+The browser runs two 20-lap trials with the same conditions. The first uses the Python agents’ published stop schedule. The second uses your chosen stops. The initial example brings the first stop one lap earlier when possible. **Match team** restores both the original schedule and the original conditions.
+
+The experiment combines the following inputs.
+
+- Circuit pace and fuel trend, compound wear, tyre age, temperature, warm-up and lap-average wetness. Each of the 144 shower runs has its own sampled weather trace.
+- Eight cars with the same driver offsets and starting tyres as the simulator. Traffic is priced at each lap boundary. If two teammates reach their shared box too close together, the second must wait.
+- A two-lap caution holds track order and applies the circuit’s discounted pit loss. The model omits safety-car bunching, restarts and flags mid-lap.
+- One to three user stops with editable compounds. The first-stop search evaluates every legal lap before the next stop while holding subsequent stops and compounds fixed. It minimises elapsed time for this input. The editor permits experimental tyre allocations and is not a regulations checker.
+
+The chart tracks the running difference in estimated time. Finish order starts from each agent’s recorded finish time plus the estimated difference between that car’s edited run and its original run in the lap model. Ties use the original classification. This preserves the original result on reset. Intermediate lap positions come directly from the lap model. Rivals keep their pit calls and the editor has hindsight of the weather trace. Treat the result as a sensitivity experiment.
+
+`tools/publish_browser_model.py` takes a path to the Python lab checkout. Run it after regenerating recordings. It builds the browser snapshot and 120 cross-language lap-time fixtures. The UI loads that snapshot only when the experiment opens. A setup URL stores the selections in its fragment. It requires no account or hosted storage.
+
 ## Simulation contract
 
-The [Python lab](https://github.com/EliteGamer007/F1-Strategy-MAS/tree/experiment/multi-circuit-race-calibration) runs four teams, eight drivers, five conditions and three random seeds for each of 24 circuit profiles. Seeds vary stochastic events. The starting tyres, drivers and grid are fixed for matched trials. The 2024 calendar provides a consistent set of layouts and reference pit losses across these experiments. Layout and calibration years can differ. Keep the independent validation races fixed when extending the timing archive.
+The [Python lab](https://github.com/EliteGamer007/F1-Strategy-MAS/tree/main) runs four teams, eight drivers, five conditions and three random seeds for each of 24 circuit profiles. Seeds vary stochastic events. The starting tyres, drivers and grid are fixed for matched trials. The 2024 calendar provides a consistent set of layouts and reference pit losses across these experiments. Layout and calibration years can differ. Keep the independent validation races fixed when extending the timing archive.
 
 - The browser reads `frontend/public/pit-wall/v1/index.json` only when opening Pit wall. It contains driver and circuit metadata, results, pit-entry laps, fitted tyres and aggregate validation checks.
 - Playback requests only `runs/{circuit}-{seed}-{case}.json.gz`. Each file stores 0.2 s ticks, a distance-sampled racing line, pit lane, starting plans, frames, events and results. Frames are at most ten ticks apart. Positions are interpolated. Radio and plan changes appear at their original ticks. Rewinding hides subsequent events.
@@ -34,4 +49,4 @@ python tools/publish_seasons.py --cache ../openf1-cache --download
 python tools/publish_seasons.py --cache ../openf1-cache
 ```
 
-The first command downloads missing historical sessions at a controlled rate. The second rebuilds from the cache alone. Only the per-driver summaries are published. [OpenF1](https://openf1.org/docs/) supplied the session, driver, lap and stint data. The filtered and aggregated OpenF1 data is shared under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The simulator adapts racing lines from [MultiViewer](https://api.multiviewer.app/api/v1/circuits/39/2024) and [FastF1](https://docs.fastf1.dev/). See [the lab’s data and validation notes](https://github.com/EliteGamer007/F1-Strategy-MAS/blob/experiment/multi-circuit-race-calibration/docs/CIRCUITS.md) for assumptions, calibration, held-out timing and experimental limitations.
+The first command downloads missing historical sessions at a controlled rate. The second rebuilds from the cache alone. Only the per-driver summaries are published. [OpenF1](https://openf1.org/docs/) supplied the session, driver, lap and stint data. The filtered and aggregated OpenF1 data is shared under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The simulator adapts racing lines from [MultiViewer](https://api.multiviewer.app/api/v1/circuits/39/2024) and [FastF1](https://docs.fastf1.dev/). See [the lab’s data and validation notes](https://github.com/EliteGamer007/F1-Strategy-MAS/blob/main/docs/CIRCUITS.md) for assumptions, calibration, held-out timing and experimental limitations.

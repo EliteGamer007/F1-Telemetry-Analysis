@@ -12,12 +12,13 @@ Optional selected replay: `python -m tools.prepare_replay --year 2026 --round 4`
 
 Run `python -m pytest tests -q`, `npm --prefix frontend run lint`, `npm --prefix frontend run test` and `npm --prefix frontend run build`. CI uses local fixtures. To check a deployment against the provider, load a weekend outside the bundled samples from the production site and open Strategy from the loaded timing view.
 
-## Verified production pilot — 4 November 2026
+## Production paths
 
-Frontend: https://f1-telemetry-sooty.vercel.app
-Backend: https://f1-telemetry-api-4k13.onrender.com
-Render service: srv-dbl2gt67bikc7387aq80, Singapore, Free (0.1 CPU / 512 MB), one worker. Vercel production variables are persisted and Git root directory is frontend.
+- [Public frontend](https://f1-telemetry-sooty.vercel.app/) uses the `frontend` root. [Pit wall](https://f1-telemetry-sooty.vercel.app/#pit-wall) is an in-page link.
+- [Prepared API health](https://f1-telemetry-api-4k13.onrender.com/health) returns the serving mode. The API serves additional archived weekends and provides a fallback for prepared files.
+- Keep the Miami manifest and its eight compressed files from `artifacts/replays` in `frontend/public/replays` under their original names. The frontend test suite compares them byte-for-byte for compressed files and by content for the manifest. A replay uses at most three parallel chunk requests.
+- Browser strategy experiments use a small bundled model and the existing recorded trials. See [Pit wall integration](mas-integration.md) to regenerate them. No paid compute, periodic refresh, extra database or second server is required.
 
-25 automated tests pass, including published report/fallback parity, all replay chunks and CORS allowlisting. Production smoke: all three reports 200, warm reads 0.627–1.637 seconds; five simultaneous reads 1.534–2.477 seconds; all eight replay chunks and 22 drivers reconstructed in 12.041 seconds with sequential downloads. Reports are 37–46 KB compressed. Invalid weekend returns 404 and disabled custom compute returns 409. Both sites are publicly accessible without login. These are single-run client observations, not capacity or cold-start guarantees; production peak memory has not been measured.
+## Release check
 
-Repeat: `python -m tools.benchmark_serving --api https://f1-telemetry-api-4k13.onrender.com --frontend https://f1-telemetry-sooty.vercel.app`.
+Run the Python tests and frontend tests, lint and build before merging. Open the frontend with the API offline. The bundled Miami timing, recorded replay and Pit wall should work. Then check the public API health and browser origin after deployment. Check any external archive changes with a single weekend. Keep concurrent load tests local. Site traffic and builds still count towards the respective hosting plans.
