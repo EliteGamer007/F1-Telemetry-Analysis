@@ -147,24 +147,53 @@ export async function fetchTrack(year: number, gp: string, sessionCode: string):
   return res.json();
 }
 
-// The manifest already includes the circuit. One request starts the replay
-// without first waking the service for a schedule and a duplicate track.
-export async function fetchPreparedReplay(year: number, round: number) {
-  const response = await fetch(`${API_BASE}/api/replay/${year}/${round}/manifest`, { signal: AbortSignal.timeout(65000) });
-  if (!response.ok) throw new Error('Prepared replay is temporarily unavailable. Try again after the service wakes.');
-  const manifest: { track: TrackData; session: SessionData; chunks: { id: string }[] } = await response.json();
-  const data = manifest.session;
-  data.telemetry = {}; data.fastestLapTelemetry = {};
-  // Three bounded concurrent downloads avoid flooding the free service.
-  for (let start = 0; start < manifest.chunks.length; start += 3) {
-    const chunks = await Promise.all(manifest.chunks.slice(start, start + 3).map(async chunk => {
-      const result = await fetch(`${API_BASE}/api/replay/${year}/${round}/chunks/${chunk.id}`, { signal: AbortSignal.timeout(45000) });
-      if (!result.ok) throw new Error('A replay chunk could not be loaded. Please retry.');
-      return result.json() as Promise<Pick<SessionData, 'telemetry' | 'fastestLapTelemetry'>>;
-    }));
-    for (const chunk of chunks) { Object.assign(data.telemetry, chunk.telemetry); Object.assign(data.fastestLapTelemetry, chunk.fastestLapTelemetry); }
+type ReplayManifest = {track:TrackData; session:SessionData; chunks:{id:string}[]};
+type ReplayPart = Pick<SessionData,'telemetry'|'fastestLapTelemetry'>;
+
+// Vercel can serve the exact published bytes without waking the API. Some hosts
+// transparently decode gzip via Content-Encoding, others serve the stored bytes.
+async function replayFile<T>(path:string, fallback:string, parse:(data:unknown)=>T):Promise<T> {
+  async function request(url:string,timeout:number) {
+    const res=await fetch(url,{signal:AbortSignal.timeout(timeout)});
+    if (!res.ok) throw new Error('Replay file unavailable');
+    const raw=await res.arrayBuffer();
+    const bytes=new Uint8Array(raw);
+    const body=bytes[0]===31 && bytes[1]===139
+      ? new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip')))
+      : new Response(raw);
+    return parse(await body.json());
   }
-  return { track: manifest.track, session: data };
+  try {return await request(path,15000);}
+  catch {return request(fallback,65000);}
+}
+
+export async function fetchPreparedReplay(year:number, round:number) {
+  const base = '/replays/'+year+'-'+round+'-';
+  const server = API_BASE+'/api/replay/'+year+'/'+round;
+  const manifest = await replayFile(base+'manifest.json',server+'/manifest', raw=>{
+    const item=raw as ReplayManifest;
+    if (!item.track?.track?.x?.length || !item.session?.leaderboard?.length ||
+        !Array.isArray(item.chunks) || !item.chunks.length || item.chunks.length>64 ||
+        item.chunks.some(c=>!/^\w{1,64}$/.test(c.id))) throw new Error('Invalid replay manifest');
+    return item;
+  });
+  const data=manifest.session;
+  data.telemetry={};
+  data.fastestLapTelemetry={};
+  for(let start=0; start<manifest.chunks.length; start+=3) {
+    const chunks=await Promise.all(manifest.chunks.slice(start,start+3).map(({id})=>
+      replayFile(base+id+'.json.gz',server+'/chunks/'+id,raw=>{
+        const chunk=raw as ReplayPart;
+        if (!chunk.telemetry || !chunk.fastestLapTelemetry) throw new Error('Incomplete replay chunk');
+        return chunk;
+      })
+    ));
+    for(const chunk of chunks) {
+      Object.assign(data.telemetry,chunk.telemetry);
+      Object.assign(data.fastestLapTelemetry,chunk.fastestLapTelemetry);
+    }
+  }
+  return {track:manifest.track,session:data};
 }
 
 export async function fetchSession(year: number, gp: string, sessionCode: string, qualSession?: string): Promise<SessionData> {
