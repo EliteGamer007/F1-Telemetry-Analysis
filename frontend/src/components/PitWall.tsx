@@ -8,12 +8,13 @@ import {
   type Case, type Seed, type PitIndex, type Result, type Seasons, type Tyre,
 } from '@/lib/pitWall';
 
+const Experiment = dynamic(() => import('./PitExperiment'), { loading: () => <p role="status">Preparing the strategy model…</p> });
 const Playback = dynamic(() => import('./PitPlayback'), { loading: () => <p role="status">Opening the race…</p> });
 const panel = 'rounded-lg border border-white/10 bg-[#14151a] p-4 sm:p-5';
 const field = 'mt-1 w-full min-w-0 rounded-md border border-white/15 bg-[#191a20] px-2 py-2.5 text-sm text-white';
 const secondary = 'rounded-md border border-white/15 px-3 py-2 text-sm text-zinc-200 hover:bg-white/5';
 const toggle = 'flex w-full cursor-pointer items-center justify-between gap-2 text-sm font-semibold';
-type Context = {location: string; primary?: string; comparison?: string};
+type Context = {query:string;location: string; primary?: string; comparison?: string};
 
 function useFile<T>(file: string, valid: (x: unknown) => x is T) {
   const [data,setData] = useState<T | null>(null);
@@ -111,22 +112,29 @@ function Evidence({index,track}: {index: PitIndex;track: string}) {
       <p><b className="text-white">Real timing.</b> Across {confirmation.all.laps.toLocaleString('en-US')} eligible laps in {Object.keys(confirmation.events).length} separate races, the historical estimator missed by {confirmation.all.forecast.toFixed(3)} s on average. Repeating the last lap missed by {confirmation.all.last.toFixed(3)} s. The sprint uses different wear rates.</p>
       <p><b className="text-white">Close pit calls.</b> The estimator predicted the order after the out-lap in {near.correct}/{near.pairs} rival comparisons. Using the last-lap difference got {near.persistence} right. Pairs can share a stop.</p>
       <p><b className="text-white">Weather.</b> Changing just Mercedes’ forecast method across {pairs.pairs} matched showers made the team faster {pairs.faster} times and slower {pairs.slower} times. The forecast range averaged {Math.abs(pairs.mean_saved).toFixed(3)} s {pairs.mean_saved<0?'slower':'faster'} per car.</p>
-      <p className="text-xs text-zinc-400">Illustrative passing thresholds, tyre stock and driver offsets. Timing checks cannot establish an optimal strategy. Circuit shapes adapted from MultiViewer and FastF1. <a href="https://github.com/EliteGamer007/F1-Strategy-MAS/blob/experiment/multi-circuit-race-calibration/docs/CIRCUITS.md" className="underline">Method and sources</a></p>
+      <p className="text-xs text-zinc-400">Illustrative passing thresholds, tyre stock and driver offsets. Timing checks cannot establish an optimal strategy. Circuit shapes adapted from MultiViewer and FastF1. <a href="https://github.com/EliteGamer007/F1-Strategy-MAS/blob/main/docs/CIRCUITS.md" className="underline">Method and sources</a></p>
     </div>
   </details>;
 }
 
-function Workspace({index,location,primary,comparison}: Context & {index: PitIndex}) {
+function Workspace({index,location,primary,comparison,query}: Context & {index: PitIndex}) {
   const requested = circuitFor(location);
   const available = requested && index.circuits[requested];
-  const [track,setTrack] = useState(available && requested ? requested : 'miami');
-  const [driver,setDriver] = useState(primary && index.drivers[primary] ? primary : 'RUS');
-  const [customDriver,setCustomDriver] = useState(false);
-  const [customTrack,setCustomTrack] = useState(false);
+  const params = new URLSearchParams(query);
+  const circuit=params.get('track')??'', code=params.get('driver')??'';
+  const kind=params.get('scenario') as Case, run=Number(params.get('seed')) as Seed;
+  const linked=Object.hasOwn(index.circuits,circuit) && Object.hasOwn(index.drivers,code) &&
+    Object.hasOwn(CASES,kind) && SEEDS.includes(run);
+  const [track,setTrack] = useState(linked ? circuit : available && requested ? requested : 'miami');
+  const [driver,setDriver] = useState(linked ? code : primary && index.drivers[primary] ? primary : 'RUS');
+  const [customDriver,setCustomDriver] = useState(linked);
+  const [customTrack,setCustomTrack] = useState(linked);
   const recordedDriver = !customDriver && primary ? primary : driver;
   const recordedTrack = !customTrack && requested ? requested : track;
-  const [scenario,setScenario] = useState<Case>('mixed');
-  const [seed,setSeed] = useState<Seed>(42);
+  const [scenario,setScenario] = useState<Case>(linked ? kind : 'mixed');
+  const [seed,setSeed] = useState<Seed>(linked ? run : 42);
+  const [experiment,setExperiment] = useState(linked && params.has('plan'));
+  const trialButton=useRef<HTMLButtonElement>(null);
   const [watch,setWatch] = useState(false);
   const [history,setHistory] = useState(false);
   const runner = index.drivers[driver];
@@ -146,7 +154,7 @@ function Workspace({index,location,primary,comparison}: Context & {index: PitInd
   return <section aria-label="Pit wall" className="mx-auto w-full max-w-6xl space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div><h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Pit wall</h1>
-        <p className="mt-1 text-sm text-zinc-400">See how four teams adjust their pit stops when race conditions change.</p></div>
+        <p className="mt-1 text-sm text-zinc-400">Follow four teams through a race or test a different pit stop.</p></div>
       <span className="rounded-md border border-amber-300/20 bg-amber-300/[.06] px-2.5 py-1.5 text-xs text-amber-200">Simulated · 20 laps · 8 cars</span>
     </div>
     {(!available || (primary && !index.drivers[primary])) && <p role="status" className="text-sm text-amber-200">
@@ -166,7 +174,10 @@ function Workspace({index,location,primary,comparison}: Context & {index: PitInd
         {SEEDS.map(value=><option key={value}>{value}</option>)}
       </select></label>
     </div>
-    {watch ? <Playback key={[track,scenario,seed].join('-')} index={index} track={track} driver={driver}
+    {experiment ? <Experiment key={[track,driver,scenario,seed].join('-')} index={index}
+      ctx={{track,driver,scenario,seed}} shared={linked && circuit===track && driver===code && seed===run && scenario===kind ? params.get('plan') : null}
+      close={()=>{window.history.replaceState(window.history.state,'','#pit-wall');setExperiment(false);requestAnimationFrame(()=>trialButton.current?.focus());}}/>
+    : watch ? <Playback key={[track,scenario,seed].join('-')} index={index} track={track} driver={driver}
       select={choose} scenario={scenario} seed={seed} close={()=>{setWatch(false);requestAnimationFrame(()=>open.current?.focus());}}/>
     : <>
       <section className={panel}>
@@ -188,8 +199,9 @@ function Workspace({index,location,primary,comparison}: Context & {index: PitInd
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
           <button ref={open} className="inline-flex items-center gap-2 rounded-md bg-[#ba2128] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#d02b34]" onClick={()=>setWatch(true)}><Play size={15} fill="currentColor"/> Watch simulation</button>
+          <button ref={trialButton} onClick={()=>setExperiment(true)} className={secondary+' font-semibold'}>Try your own call</button>
           {compare && <button onClick={()=>choose(compare)} className="inline-flex items-center gap-1 text-sm text-zinc-300 hover:text-white">Follow {index.drivers[compare].name} <ArrowRight size={14}/></button>}
-          <span className="text-xs text-zinc-400">Stop laps mark pit entry · Same grid · Seed varies race events</span>
+          <span className="text-xs text-zinc-400">Stop laps mark pit entry</span>
         </div>
         <details className="group mt-4 border-t border-white/10 pt-4">
           <summary className={toggle}>See all eight drivers<ChevronDown className="group-open:rotate-180" size={16}/></summary>
