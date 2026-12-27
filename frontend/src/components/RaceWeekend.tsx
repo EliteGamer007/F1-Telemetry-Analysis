@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { ArrowRight, ChevronDown, Flag, GripVertical, Timer } from 'lucide-react';
+import { ArrowRight, ChevronDown, Flag, GripVertical, Timer, Play, SlidersHorizontal } from 'lucide-react';
 import strategyCatalog from '../../public/samples/catalog.json';
 import timingIndex from '../../public/samples/timing/index.json';
 import LoadWeekend from '@/components/LoadWeekend';
@@ -15,7 +15,14 @@ import {
 } from '@/lib/weekendTiming';
 
 interface RaceWeekendProps {
+  eventKey: string;
+  selection?: DriverSelection;
+  onEvent: (key: string) => void;
+  onDrivers: (selection: DriverSelection) => void;
+  onReplay: () => void;
+  prepared: boolean;
   onWhatIf: (year: number, round: number, driver: string) => void;
+  onPitWall: () => void;
   onReport: (year: number, round: number, driver: string) => void;
   loadedWeekends: LoadedWeekend[];
   onWeekendLoaded: (weekend: TimingWeekend, snapshot: TimingSnapshot) => void;
@@ -38,14 +45,14 @@ const TYRES: Record<string, { color: string; label: string }> = {
   WET: { color: '#65a8fa', label: 'Wet' },
 };
 
-const DEFAULT_DRIVERS: Record<string, DriverSelection> = {
+export const DEFAULT_DRIVERS: Record<string, DriverSelection> = {
   '2026-4': { primary: 'VER', comparison: 'HAD' },
   '2025-7': { primary: 'ALB', comparison: 'SAI' },
   '2024-24': { primary: 'LEC', comparison: 'SAI' },
 };
 const WEEKENDS: TimingWeekend[] = timingIndex.weekends;
 const SELECT = 'min-h-9 rounded-lg border border-white/15 bg-[#161620] px-2.5 text-sm text-white hover:border-white/30';
-const PANEL = 'min-w-0 rounded-xl border border-white/10 bg-[#101019]';
+const PANEL = 'min-w-0 rounded-lg border border-white/10 bg-[#111217]';
 const NUMBER = 'font-mono tabular-nums';
 const DRIVER_DRAG_TYPE = 'application/x-f1-timing-driver';
 
@@ -327,29 +334,26 @@ function SampleSummary({ session, compound, codes, comparison }: {
   const faster = delta < 0 ? codes[0] : codes[1];
 
   return (
-    <section className="rounded-lg border border-white/10 bg-white/[0.035] px-3 py-2.5 text-xs" aria-label="Matched tyre-age comparison">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h3 className="font-semibold text-white">{session} · {tyre} · Matched tyre ages</h3>
-        <span className="text-white/65">
-          {ages.length ? `${ages.length} shared ${ages.length === 1 ? 'age' : 'ages'} (${ages[0]}–${ages.at(-1)} laps)` : 'No shared ages'}
-        </span>
+    <section className="border-y border-white/10 py-3 text-xs" aria-label="Matched tyre-age comparison">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h3 className="text-lg font-semibold tracking-tight sm:text-xl">
+          {medians && !incomplete ? Math.abs(delta) < .001 ? 'Equal median pace' :
+            <>{faster} faster by <span className="tabular-nums text-white">{Math.abs(delta).toFixed(3)} s</span></> : 'Matched lap pace'}
+        </h3>
+        <span className="text-zinc-300">{session} · {tyre} · {ages.length} shared tyre ages</span>
       </div>
-      <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
-        {codes.map((code, index) => (
-          <span key={code} className="text-white/70">
-            <strong className="text-white">{code}</strong> {medians && <span className={NUMBER}>{formatLapTime(medians[index])} median · </span>}
-            {counts[index]} {counts[index] === 1 ? 'lap' : 'laps'}{unknownDeletion[index] > 0 && ` · ${unknownDeletion[index]} with unknown deletion status`}
-          </span>
-        ))}
+      <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-zinc-400">
+        {codes.map((code,index) => <span key={code}>
+          <b className="text-zinc-200">{code}</b> {medians && <span className={NUMBER}>{formatLapTime(medians[index])} median · </span>}
+          {counts[index]} {counts[index] === 1 ? 'lap' : 'laps'}
+        </span>)}
       </div>
       {!medians && <p className="mt-1.5 text-white/60">Medians require {MIN_MATCHED_LAPS} eligible laps per driver at shared ages.</p>}
       {incomplete && <p className="mt-1.5 text-amber-200/85">Some timed laps are missing accuracy, flag or pit status. Their observations are available under All recorded laps.</p>}
-      {medians && !incomplete && Math.abs(delta) >= 0.001 && (
-        <p className="mt-1.5 text-white/85">{faster}’s median was {Math.abs(delta).toFixed(3)} s faster at these shared ages.</p>
-      )}
+      {unknownDeletion.some(count => count > 0) && <p className="mt-2 text-zinc-400">Deletion status unknown for {unknownDeletion[0] + unknownDeletion[1]} laps.</p>}
       {ages.length > 0 && (
         <details className="mt-1.5 text-white/65">
-          <summary className="w-fit cursor-pointer hover:text-white">Contributing tyre ages</summary>
+          <summary className="w-fit cursor-pointer hover:text-white">View matching tyre ages</summary>
           <p className={`mt-1 ${NUMBER}`}>{ages.join(', ')}</p>
         </details>
       )}
@@ -442,12 +446,12 @@ function DriverTiming({ data, rows, selection, qualifying, archive, onChange }: 
         <h2 className="flex items-center gap-2 text-base font-semibold"><Timer size={15} className="text-red-400" /> Driver timing</h2>
         <div className="mt-3 grid gap-2.5 min-[440px]:grid-cols-2">
           <label {...driverDropTarget('primary')}>Focus driver
-            <select className={`${SELECT} w-full`} value={selection.primary} onChange={event => focus(event.target.value)}>
+            <select className={`${SELECT} w-full text-ellipsis !text-[13px]`} value={selection.primary} onChange={event => focus(event.target.value)}>
               {rows.map(({ code }) => <option key={code} value={code}>{code} · {data.drivers[code]?.name ?? code}</option>)}
             </select>
           </label>
           <label {...driverDropTarget('comparison')}>Compare with
-            <select className={`${SELECT} w-full`} value={selection.comparison}
+            <select className={`${SELECT} w-full text-ellipsis !text-[13px]`} value={selection.comparison}
               onChange={event => onChange({ ...selection, comparison: event.target.value })}>
               <option value="">None</option>
               {rows.filter(({ code }) => code !== selection.primary).map(({ code }) => (
@@ -456,7 +460,7 @@ function DriverTiming({ data, rows, selection, qualifying, archive, onChange }: 
             </select>
           </label>
         </div>
-        <p className="mt-2 text-xs text-white/60">Drag a driver row to either field or use the menus.</p>
+        <p className="mt-2 text-xs text-white/60">Select a driver or drag a row to either field.</p>
       </div>
       <div className="max-h-[17rem] overflow-auto border-t border-white/10 sm:max-h-[25.25rem]" tabIndex={0} aria-label="Scroll driver times">
         <table className="w-full text-left text-xs">
@@ -515,10 +519,10 @@ function driverColor(driver?: TimingDriver) {
   return color && /^#[0-9a-f]{6}$/i.test(color) ? color : '#d8d8e4';
 }
 
-function SessionTiming({ data, code, chosen, onSelection, onWhatIf, onReport, archive }: {
+function SessionTiming({ data, code, chosen, onSelection, onWhatIf, onPitWall, archive }: {
   data: TimingSnapshot; code: string; chosen: DriverSelection | undefined;
   onSelection: (selection: DriverSelection) => void;
-  onWhatIf: ((driver: string) => void) | null; onReport: ((driver: string) => void) | null;
+  onWhatIf: ((driver: string) => void) | null; onPitWall: () => void;
   archive: boolean;
 }) {
   const qualifying = code === 'Q';
@@ -547,6 +551,11 @@ function SessionTiming({ data, code, chosen, onSelection, onWhatIf, onReport, ar
   const primary = chosen?.primary && driverLaps[chosen.primary] ? chosen.primary : rows[0]?.code ?? '';
   const comparison = chosen?.comparison && chosen.comparison !== primary && driverLaps[chosen.comparison] ? chosen.comparison : '';
   const selection = { primary, comparison };
+  useEffect(() => {
+    if (primary && !chosen?.primary) {
+      onSelection({ primary, comparison });
+    }
+  }, [primary, comparison, chosen, onSelection]);
   const series = [primary, comparison].filter(Boolean).map((code, index) => ({
     code, color: driverColor(data.drivers[code]), dashed: index > 0, laps: driverLaps[code],
   }));
@@ -596,9 +605,10 @@ function SessionTiming({ data, code, chosen, onSelection, onWhatIf, onReport, ar
 
   return (
     <>
-      <div className="grid items-start gap-3 lg:grid-cols-[minmax(300px,0.72fr)_minmax(0,1.28fr)]">
+      <div className="grid items-start gap-3 lg:grid-cols-[minmax(360px,0.7fr)_minmax(0,1.3fr)]">
         <DriverTiming data={data} rows={rows} qualifying={qualifying} archive={archive} selection={selection} onChange={onSelection} />
-        <section className={`${PANEL} space-y-3 p-3.5 sm:p-4`} aria-label="Lap and stint analysis">
+        <section className={`${PANEL} space-y-3 p-3.5 sm:p-4 max-lg:row-start-1`} aria-label="Lap and stint analysis">
+          {chosen?.primary && chosen.primary !== primary && <p role="status" className="text-xs text-amber-200">{chosen.primary} has no laps in this session. Showing {primary} here.</p>}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex rounded-lg border border-white/10 bg-black/20 p-0.5" role="group" aria-label="Timing detail">
               {([['pace', qualifying ? 'Qualifying gaps' : 'Lap pace'], ['stints', 'Stints']] as const).map(([value, label]) => (
@@ -613,7 +623,13 @@ function SessionTiming({ data, code, chosen, onSelection, onWhatIf, onReport, ar
             </div>
           </div>
           {tab === 'stints' ? <Stints series={series} /> : <>
-            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+            <details className="group text-xs text-zinc-300">
+              <summary className="flex w-fit cursor-pointer items-center gap-2 hover:text-white">
+                <SlidersHorizontal size={13} /> Filters
+                <span className="text-zinc-400">{compound === 'ALL' ? 'All compounds' : TYRES[compound]?.label} · {qualifying ? phase === 'all' ? 'All phases' : phaseLabel(phase) : axis === 'age' ? 'Tyre age' : 'Lap number'} · {filter === 'all' ? 'All laps' : filter === 'matched' ? 'Matched ages' : 'Eligible laps'}{!qualifying && fullRange ? ' · Full range' : ''}</span>
+                <ChevronDown size={13} className="group-open:rotate-180" />
+              </summary>
+              <div className="mt-3 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
               {!qualifying && <label className="grid min-w-0 gap-1 text-xs text-white/65">Horizontal axis
                 <select className={`${SELECT} min-w-0`} value={axis} onChange={event => setAxis(event.target.value as LapAxis)}>
                   <option value="age">Tyre age</option><option value="lap">Lap number</option>
@@ -645,7 +661,8 @@ function SessionTiming({ data, code, chosen, onSelection, onWhatIf, onReport, ar
                 </select>
               </label>}
             </div>
-            {matched && comparison && <SampleSummary session={code} compound={compound} codes={[primary, comparison]} comparison={matched} />}
+            </details>
+            {matched && comparison && filter === 'matched' && <SampleSummary session={code} compound={compound} codes={[primary, comparison]} comparison={matched} />}
             {!qualifying && comparison && compound === 'ALL' && (
               <p className="text-xs text-white/65">Choose one compound to check pace at shared tyre ages.</p>
             )}
@@ -669,12 +686,12 @@ function SessionTiming({ data, code, chosen, onSelection, onWhatIf, onReport, ar
           <h2 className="text-sm font-semibold">Pre-race strategy{primary && ` · ${primary}`}</h2>
           <p className="mt-0.5 text-xs text-white/65">
             {archive ? onWhatIf ? 'Experimental what-ifs using archived practice timing.' : 'Strategy inputs are unavailable for this weekend.'
-              : onWhatIf ? 'Experimental what-ifs from the saved pre-race snapshot.' : 'No saved strategy snapshot for this weekend.'}
+              : onWhatIf ? 'Compare pit stops and tyre choices using practice and qualifying data.' : 'No saved strategy snapshot for this weekend.'}
           </p>
         </div>
-        {onReport && <button type="button" onClick={() => onReport(primary)} className="min-h-9 rounded-lg border border-white/15 px-3 text-sm font-medium text-white/80 hover:bg-white/8">
-          Full strategy report
-        </button>}
+        <button type="button" onClick={onPitWall} className="min-h-9 rounded-lg border border-white/15 px-3 text-sm font-medium text-white/80 hover:bg-white/8">
+          Explore pit wall
+        </button>
         {onWhatIf && primary && <button type="button" onClick={() => onWhatIf(primary)}
           className="inline-flex min-h-9 items-center gap-2 rounded-lg bg-[#ba2128] px-3 text-sm font-semibold text-white hover:bg-[#d02b34]">
           Compare strategies <ArrowRight size={15} />
@@ -684,13 +701,11 @@ function SessionTiming({ data, code, chosen, onSelection, onWhatIf, onReport, ar
   );
 }
 
-export default function RaceWeekend({ onWhatIf, onReport, loadedWeekends, onWeekendLoaded }: RaceWeekendProps) {
-  const [eventKey, setEventKey] = useState(weekendKey(WEEKENDS[0]));
+export default function RaceWeekend({ eventKey, selection, onEvent, onDrivers, onReplay, prepared, onWhatIf, onReport, onPitWall, loadedWeekends, onWeekendLoaded }: RaceWeekendProps) {
   const weekends = [...WEEKENDS, ...loadedWeekends.map(entry => entry.weekend)];
   const weekend = weekends.find(entry => weekendKey(entry) === eventKey) ?? WEEKENDS[0];
   const archive = loadedWeekends.find(entry => entry.weekend.file === weekend.file);
   const [session, setSession] = useState(weekend.sessions[0].code);
-  const [selections, setSelections] = useState<Record<string, DriverSelection>>(DEFAULT_DRIVERS);
   const [snapshots, setSnapshots] = useState<Record<string, TimingSnapshot>>({});
   const [failed, setFailed] = useState<Record<string, boolean>>({});
   const [retry, setRetry] = useState(0);
@@ -723,37 +738,36 @@ export default function RaceWeekend({ onWhatIf, onReport, loadedWeekends, onWeek
   function selectWeekend(key: string) {
     const entry = weekends.find(weekend => weekendKey(weekend) === key);
     if (!entry) return;
-    setEventKey(key);
+    onEvent(key);
     setSession(entry.sessions[0].code);
   }
 
   return (
     <section className="space-y-3" aria-label="Race weekend workspace">
-      <header className="rounded-xl border border-white/10 bg-gradient-to-br from-[#21141c] via-[#14141e] to-[#11111a] px-3.5 py-4 sm:px-5">
-        <div className="flex flex-wrap items-start justify-between gap-x-5 gap-y-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs font-medium text-red-200"><Flag size={13} /> {weekend.year} · {archive ? weekend.location : `Round ${weekend.round} · ${weekend.location}`}</div>
+      <header className="border-b border-white/15 pb-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-3">
+          <div className="mr-auto min-w-0">
+            <div className="flex items-center gap-2 text-xs font-medium text-zinc-400"><Flag size={13} /> {weekend.year} · {archive ? weekend.location : `Round ${weekend.round} · ${weekend.location}`}</div>
             <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">{weekend.event}</h1>
           </div>
-          <label className="grid max-w-full gap-1 text-xs text-white/65">Weekend
+          <label className="grid max-w-full gap-1 text-xs text-white/65"><span className="sr-only">Weekend</span>
             <select className={`${SELECT} max-w-full`} value={eventKey} onChange={event => selectWeekend(event.target.value)}>
               {weekends.map(entry => (
                 <option key={entry.file} value={weekendKey(entry)}>{entry.year} · {entry.location} · {entry.sessions.map(session => session.code).join('/')}</option>
               ))}
             </select>
           </label>
-        </div>
-        <div className="mt-3">
           <LoadWeekend onLoaded={(loaded, data) => {
             onWeekendLoaded(loaded, data);
-            setEventKey(weekendKey(loaded));
+            onEvent(weekendKey(loaded));
             setSession(loaded.sessions[0].code);
           }} />
         </div>
-        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-white/10 pt-3">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Session">
             {SESSIONS.map(({ code, label }) => {
               const available = weekend.sessions.some(entry => entry.code === code);
+              if (!available && !weekend.missing.includes(code)) return null;
               const active = sessionEntry.code === code;
               const unavailable = weekend.missing.includes(code) ? 'Timing unavailable' : 'Not scheduled';
               return (
@@ -767,14 +781,17 @@ export default function RaceWeekend({ onWhatIf, onReport, loadedWeekends, onWeek
               );
             })}
           </div>
-          <p className="text-xs text-white/65">{timingSource} · {dateLabel(sessionEntry.date)}</p>
+          <p className="mr-auto text-xs text-white/65">{timingSource} · {dateLabel(sessionEntry.date)}</p>
+          {hasReplay && prepared && <button type="button" onClick={onReplay} className="inline-flex items-center gap-2 rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-500">
+            <Play size={14} fill="currentColor" /> Watch race replay
+          </button>}
         </div>
       </header>
       {snapshot ? (
-        <SessionTiming key={`${weekend.file}-${sessionEntry.code}`} data={snapshot} code={sessionEntry.code} chosen={selections[eventKey]}
-          onSelection={selection => setSelections(previous => ({ ...previous, [eventKey]: selection }))}
+        <SessionTiming key={`${weekend.file}-${sessionEntry.code}`} data={snapshot} code={sessionEntry.code} chosen={selection}
+          onSelection={onDrivers}
           onWhatIf={hasWhatIf ? driver => onWhatIf(weekend.year, weekend.round, driver) : null}
-          onReport={archive ? null : driver => onReport(weekend.year, weekend.round, driver)} archive={Boolean(archive)} />
+          onPitWall={onPitWall} archive={Boolean(archive)} />
       ) : (
         <div className={`${PANEL} flex min-h-56 items-center justify-center gap-3 p-4 text-sm text-white/70`} role="status">
           {failed[weekend.file] ? <>
@@ -784,7 +801,7 @@ export default function RaceWeekend({ onWhatIf, onReport, loadedWeekends, onWeek
               setRetry(previous => previous + 1);
             }}>Retry</button>
             <button type="button" className="rounded border border-white/15 px-2.5 py-1.5 text-white"
-              onClick={() => onReport(weekend.year, weekend.round, selections[eventKey]?.primary ?? '')}>Full strategy report</button>
+              onClick={() => onReport(weekend.year, weekend.round, selection?.primary ?? '')}>Model report</button>
           </> : 'Loading saved timing…'}
         </div>
       )}
@@ -795,7 +812,7 @@ export default function RaceWeekend({ onWhatIf, onReport, loadedWeekends, onWeek
         <div className="mt-2.5 space-y-1.5">
           <p>{timingSource} · {sessionEntry.laps} lap records in {sessionEntry.code === 'Q' ? 'qualifying' : sessionEntry.code}. Untimed laps are included in the lap list under All recorded laps.</p>
           {archive && snapshot?.evidence ? <p>{snapshot.evidence}</p> : <p>Practice comparisons match exact tyre ages on one compound. Eligible laps use accurate green-flag timing outside pit-in and pit-out laps. Known deletions are excluded. Traffic, fuel and run plans are unmeasured.</p>}
-          <p>Sectors and telemetry are unavailable in these timing samples.{hasReplay && ' Miami race replay and detailed channels are available in Replay & analysis.'}</p>
+          <p>Sectors and telemetry are unavailable in these timing samples.{hasReplay && ' Miami race replay and detailed channels are available in Replay.'}</p>
           {weekend.missing.length > 0 && <p>Timing unavailable for {weekend.missing.map(code => SESSIONS.find(session => session.code === code)?.label ?? code).join(', ')}.</p>}
         </div>
       </details>

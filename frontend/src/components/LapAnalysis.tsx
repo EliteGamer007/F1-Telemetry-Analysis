@@ -5,6 +5,8 @@ import { useState, useMemo, useRef, useCallback } from 'react';
 
 interface LapAnalysisProps {
   sessionData: SessionData;
+  initialDrivers?: string[];
+  onDrivers?: (primary: string, comparison: string) => void;
 }
 
 const CHANNELS = ['Speed', 'Throttle', 'Brake', 'RPM', 'nGear', 'DRS'] as const;
@@ -217,14 +219,14 @@ function Chart({
   );
 }
 
-export default function LapAnalysis({ sessionData }: LapAnalysisProps) {
+export default function LapAnalysis({ sessionData, initialDrivers, onDrivers }: LapAnalysisProps) {
   const allDrivers = sessionData.leaderboard.map(r => r.driver);
   const driverColors: Record<string, string> = {};
   for (const r of sessionData.leaderboard) driverColors[r.driver] = r.color;
 
-  const [selected, setSelected] = useState<string[]>(allDrivers.slice(0, 2));
+  const [selected, setSelected] = useState<string[]>(initialDrivers?.length ? initialDrivers : allDrivers.slice(0, 2));
   const [channels, setChannels] = useState<Channel[]>(['Speed']);
-  const [active, setActive] = useState<{ drivers: string[]; channels: Channel[] } | null>(null);
+  const [active, setActive] = useState<{ drivers: string[]; channels: Channel[] } | null>({ drivers: selected, channels });
 
   const toggleDriver = (drv: string) =>
     setSelected(prev => prev.includes(drv)
@@ -241,9 +243,9 @@ export default function LapAnalysis({ sessionData }: LapAnalysisProps) {
       {/* Config card */}
       <div className="bg-white/[0.03] rounded-2xl border border-white/10 p-5">
         <h3 className="text-white font-bold text-xs uppercase tracking-widest mb-4 flex items-center gap-2">
-          <span className="w-1 h-4 bg-red-500 rounded-full" />Configure Analysis
+          <span className="w-1 h-4 bg-red-500 rounded-full" />Fastest lap telemetry
         </h3>
-        <div className="grid grid-cols-2 gap-6">
+        <div className="grid gap-6 lg:grid-cols-2">
           <div>
             <p className="text-white/35 text-[10px] mb-2 uppercase tracking-wider">Drivers (max 4)</p>
             <div className="flex flex-wrap gap-1.5">
@@ -272,9 +274,12 @@ export default function LapAnalysis({ sessionData }: LapAnalysisProps) {
             </div>
           </div>
         </div>
-        <button onClick={() => setActive({ drivers: [...selected], channels: [...channels] })}
-          className="mt-5 px-6 py-2 bg-red-500 hover:bg-red-600 active:scale-95 text-white font-bold rounded-xl text-sm transition-all">
-          Load Analysis
+        <button disabled={!selected.length} onClick={() => {
+          setActive({ drivers: [...selected], channels: [...channels] });
+          if (selected.length) onDrivers?.(selected[0], selected[1] ?? '');
+        }}
+          className="mt-5 disabled:opacity-50 px-6 py-2 bg-red-500 hover:bg-red-600 active:scale-95 text-white font-bold rounded-xl text-sm transition-all">
+          Apply comparison
         </button>
       </div>
 

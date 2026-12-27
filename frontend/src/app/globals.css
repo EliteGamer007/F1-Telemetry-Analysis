@@ -1,8 +1,7 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
 @import "tailwindcss";
 
 :root {
-  --bg: #08080f;
+  --bg: #0b0c10;
   --surface: rgba(255,255,255,0.03);
   --border: rgba(255,255,255,0.08);
   --red: #e50000;
@@ -15,9 +14,19 @@ html { scroll-behavior: smooth; }
 body {
   background: var(--bg);
   color: white;
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+}
+
+button:enabled, summary, select:enabled { cursor: pointer; }
+summary::marker { color: #a1a1aa; }
+select { color-scheme: dark; }
+main > *, section, fieldset { min-width: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
 }
 
 /* Custom scrollbar */
@@ -41,7 +50,7 @@ input[type="range"]::-webkit-slider-thumb {
   border-radius: 50%;
   background: #e50000;
   cursor: pointer;
-  box-shadow: 0 0 8px rgba(229,0,0,0.5);
+
   transition: transform 0.15s;
 }
 input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.2); }
@@ -53,7 +62,7 @@ select option { background: #0f0f1a; color: white; }
 canvas { display: block; }
 
 /* Visible keyboard focus follows the dashboard accent. */
-button:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible {
+input:focus-visible, button:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible {
   outline: 2px solid #f87171;
   outline-offset: 3px;
 }
